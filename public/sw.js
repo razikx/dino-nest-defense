@@ -1,7 +1,8 @@
-const CACHE_NAME = 'dino-nest-defense-v1';
+const CACHE_NAME = 'dino-nest-defense-v2';
 const APP_SHELL = [
   './',
   './index.html',
+  './boot-guard.js',
   './manifest.webmanifest',
   './apple-touch-icon.png',
   './icon-192.png',

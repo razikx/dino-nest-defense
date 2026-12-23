@@ -21,12 +21,16 @@ export class SoundEngine {
       (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
     if (!AudioCtx) return;
 
-    if (!this.ctx) {
-      this.ctx = new AudioCtx();
-      this.buildNoiseBuffer();
-    }
-    if (this.ctx.state === 'suspended') {
-      void this.ctx.resume().catch(() => undefined);
+    try {
+      if (!this.ctx) {
+        this.ctx = new AudioCtx();
+        this.buildNoiseBuffer();
+      }
+      if (this.ctx.state === 'suspended') {
+        void this.ctx.resume().catch(() => undefined);
+      }
+    } catch {
+      // Audio unavailable (restricted WebView); keep playing silently.
     }
   }
 

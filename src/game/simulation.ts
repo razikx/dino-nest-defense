@@ -232,7 +232,11 @@ export class GameSimulation {
   }
 
   attachCanvas(canvas: HTMLCanvasElement): void {
-    this.renderer = new CanvasRenderer(canvas);
+    try {
+      this.renderer = new CanvasRenderer(canvas);
+    } catch {
+      this.renderer = null; // No 2D context: keep the menus usable instead of crashing.
+    }
   }
 
   setHudListener(listener: HudListener | null): void {

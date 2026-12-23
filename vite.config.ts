@@ -1,9 +1,21 @@
 import { defineConfig } from 'vitest/config';
 import react from '@vitejs/plugin-react';
 
+// Inject the boot guard as a classic script so it still runs if the app module fails to load or parse.
+const bootGuard = {
+  name: 'inject-boot-guard',
+  transformIndexHtml: {
+    order: 'post' as const,
+    handler: () => [
+      { tag: 'script', attrs: { src: './boot-guard.js' }, injectTo: 'body-prepend' as const },
+    ],
+  },
+};
+
 export default defineConfig({
   base: '/dino-nest-defense/',
-  plugins: [react()],
+  plugins: [react(), bootGuard],
+  build: { target: ['es2019', 'safari13'] },
   test: {
     environment: 'node',
     include: ['tests/**/*.test.ts'],

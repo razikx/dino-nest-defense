@@ -1,3 +1,4 @@
+import { drawRoundRect } from './canvasPaths';
 import { ENEMIES } from './data/enemies';
 import { TOWERS } from './data/towers';
 import type { EnemyId, HatId, TowerId, TowerLevel } from './types';
@@ -591,7 +592,7 @@ export function drawCritter(
     }
     // Massive obsidian body
     ctx.beginPath();
-    ctx.roundRect(-r * 0.92, -r * 0.85, r * 1.84, r * 1.7, r * 0.45);
+    drawRoundRect(ctx, -r * 0.92, -r * 0.85, r * 1.84, r * 1.7, r * 0.45);
     ctx.fillStyle = primary;
     ctx.fill();
     ctx.lineWidth = lw * 1.15;

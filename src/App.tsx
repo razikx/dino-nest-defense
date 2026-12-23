@@ -6,6 +6,7 @@ import { MapSelect } from './components/MapSelect';
 import { RotateOverlay } from './components/RotateOverlay';
 import { TitleScreen } from './components/TitleScreen';
 import { TrophyCave } from './components/TrophyCave';
+import { observeResize } from './game/observeResize';
 import { GameSimulation } from './game/simulation';
 import type { GameMode, HatId, HudSnapshot, MapId, SaveData, TowerId } from './game/types';
 
@@ -50,17 +51,14 @@ export function App() {
     sim.resize(container.clientWidth, container.clientHeight);
     sim.startLoop();
 
-    const ro = new ResizeObserver((entries) => {
-      const entry = entries[0];
-      if (!entry) return;
-      sim.resize(entry.contentRect.width, entry.contentRect.height);
+    const stopObserving = observeResize(container, () => {
+      sim.resize(container.clientWidth, container.clientHeight);
       const portrait = checkPortraitPhone();
       setIsPortraitPhone(portrait);
       if (portrait && sim.phase === 'PLAYING') {
         sim.togglePause();
       }
     });
-    ro.observe(container);
 
     const onVisibility = () => {
       if (document.hidden) {
@@ -70,7 +68,7 @@ export function App() {
     document.addEventListener('visibilitychange', onVisibility);
 
     return () => {
-      ro.disconnect();
+      stopObserving();
       document.removeEventListener('visibilitychange', onVisibility);
       sim.setHudListener(null);
       sim.stopLoop();

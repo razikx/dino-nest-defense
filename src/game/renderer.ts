@@ -1,3 +1,4 @@
+import { drawRoundRect } from './canvasPaths';
 import { CHEAPEST_TOWER_COST, TOWERS, getNextLevelStats } from './data/towers';
 import { drawAmberGem, drawCritter, drawGoldenEgg, drawHeroDino } from './drawCharacters';
 import type {
@@ -724,7 +725,7 @@ export class CanvasRenderer {
       ctx.translate(tx, 355);
       // Giant green cartoon T-Rex head
       ctx.beginPath();
-      ctx.roundRect(-80, -70, 175, 130, 38);
+      drawRoundRect(ctx, -80, -70, 175, 130, 38);
       ctx.fillStyle = '#16A34A';
       ctx.fill();
       ctx.lineWidth = 6;
@@ -776,7 +777,7 @@ export class CanvasRenderer {
       ctx.translate(rx, 360);
       ctx.scale(-1, 1);
       ctx.beginPath();
-      ctx.roundRect(-85, -75, 185, 140, 42);
+      drawRoundRect(ctx, -85, -75, 185, 140, 42);
       ctx.fillStyle = '#EC4899';
       ctx.fill();
       ctx.lineWidth = 6;
