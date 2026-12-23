@@ -1,0 +1,143 @@
+import { HATS, HAT_ORDER } from './data/hats';
+import { MAP_ORDER } from './data/maps';
+import type { HatId, MapId, SaveData } from './types';
+
+export const STORAGE_KEY = 'dino-nest-defense:v1:save';
+
+const VALID_MAP_IDS = new Set<string>(MAP_ORDER);
+const VALID_HAT_IDS = new Set<string>(HAT_ORDER);
+
+let memoryFallback: SaveData | null = null;
+
+export function createDefaultSave(): SaveData {
+  return {
+    version: 1,
+    stars: {
+      jungle_river: 0,
+      tar_pit_canyon: 0,
+      volcano_peak: 0,
+    },
+    sunnyCleared: [],
+    unlockedHats: [],
+    equippedHat: null,
+    muted: false,
+  };
+}
+
+export function sanitizeSaveData(raw: unknown): SaveData {
+  const base = createDefaultSave();
+  if (!raw || typeof raw !== 'object') return base;
+  const obj = raw as Record<string, unknown>;
+
+  if (obj.stars && typeof obj.stars === 'object') {
+    const rawStars = obj.stars as Record<string, unknown>;
+    for (const mapId of MAP_ORDER) {
+      const val = rawStars[mapId];
+      if (typeof val === 'number' && Number.isFinite(val)) {
+        base.stars[mapId] = Math.max(0, Math.min(3, Math.floor(val)));
+      }
+    }
+  }
+
+  if (Array.isArray(obj.sunnyCleared)) {
+    const seen = new Set<MapId>();
+    for (const entry of obj.sunnyCleared) {
+      if (typeof entry === 'string' && VALID_MAP_IDS.has(entry)) {
+        seen.add(entry as MapId);
+      }
+    }
+    base.sunnyCleared = Array.from(seen);
+  }
+
+  const hatSet = new Set<HatId>();
+  if (Array.isArray(obj.unlockedHats)) {
+    for (const entry of obj.unlockedHats) {
+      if (typeof entry === 'string' && VALID_HAT_IDS.has(entry)) {
+        hatSet.add(entry as HatId);
+      }
+    }
+  }
+
+  // Re-derive earned hats from stars and Sunny Valley clears so unlocks never drift.
+  const totalStars = getTotalStars(base);
+  for (const hatId of HAT_ORDER) {
+    const def = HATS[hatId];
+    if (totalStars >= def.starThreshold) {
+      hatSet.add(hatId);
+    }
+    if (def.sunnyMapUnlock && base.sunnyCleared.includes(def.sunnyMapUnlock)) {
+      hatSet.add(hatId);
+    }
+  }
+  base.unlockedHats = HAT_ORDER.filter((h) => hatSet.has(h));
+
+  if (
+    typeof obj.equippedHat === 'string' &&
+    VALID_HAT_IDS.has(obj.equippedHat) &&
+    base.unlockedHats.includes(obj.equippedHat as HatId)
+  ) {
+    base.equippedHat = obj.equippedHat as HatId;
+  }
+
+  if (typeof obj.muted === 'boolean') {
+    base.muted = obj.muted;
+  }
+
+  return base;
+}
+
+export function getTotalStars(save: SaveData): number {
+  return MAP_ORDER.reduce((sum, mapId) => sum + (save.stars[mapId] ?? 0), 0);
+}
+
+export function computeUnlockedHats(save: SaveData): HatId[] {
+  const totalStars = getTotalStars(save);
+  const unlocked = new Set<HatId>(save.unlockedHats);
+  for (const hatId of HAT_ORDER) {
+    const def = HATS[hatId];
+    if (totalStars >= def.starThreshold) unlocked.add(hatId);
+    if (def.sunnyMapUnlock && save.sunnyCleared.includes(def.sunnyMapUnlock)) {
+      unlocked.add(hatId);
+    }
+  }
+  return HAT_ORDER.filter((h) => unlocked.has(h));
+}
+
+function getSafeStorage(): Storage | null {
+  try {
+    if (typeof window === 'undefined' || !window.localStorage) return null;
+    return window.localStorage;
+  } catch {
+    return null;
+  }
+}
+
+export function loadSaveData(): SaveData {
+  const storage = getSafeStorage();
+  if (!storage) {
+    return memoryFallback ? sanitizeSaveData(memoryFallback) : createDefaultSave();
+  }
+  try {
+    const raw = storage.getItem(STORAGE_KEY);
+    if (!raw) return createDefaultSave();
+    const parsed: unknown = JSON.parse(raw);
+    const sanitized = sanitizeSaveData(parsed);
+    memoryFallback = sanitized;
+    return sanitized;
+  } catch {
+    return memoryFallback ? sanitizeSaveData(memoryFallback) : createDefaultSave();
+  }
+}
+
+export function persistSaveData(data: SaveData): SaveData {
+  const sanitized = sanitizeSaveData(data);
+  memoryFallback = sanitized;
+  const storage = getSafeStorage();
+  if (!storage) return sanitized;
+  try {
+    storage.setItem(STORAGE_KEY, JSON.stringify(sanitized));
+  } catch {
+    // Private Browsing or QuotaExceededError falls back silently to memoryFallback.
+  }
+  return sanitized;
+}
