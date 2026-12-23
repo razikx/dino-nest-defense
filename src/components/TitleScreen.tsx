@@ -11,6 +11,7 @@ interface TitleScreenProps {
   onUnlockAudio: () => void;
   onSelectMode: (mode: GameMode, pillar: GamePillar) => void;
   onOpenTrophyCave: () => void;
+  onOpenGuide: (pillar: GamePillar) => void;
   onToggleMute: () => void;
 }
 
@@ -20,6 +21,7 @@ export function TitleScreen({
   onUnlockAudio,
   onSelectMode,
   onOpenTrophyCave,
+  onOpenGuide,
   onToggleMute,
 }: TitleScreenProps) {
   const [playUnlocked, setPlayUnlocked] = useState(false);
@@ -51,17 +53,31 @@ export function TitleScreen({
           <span className="corner-badge">{save.unlockedHats.length}/5</span>
         </button>
 
-        <button
-          type="button"
-          className="wood-btn icon-btn"
-          onClick={() => {
-            onUnlockAudio();
-            onToggleMute();
-          }}
-          aria-label={save.muted ? 'Unmute Sound' : 'Mute Sound'}
-        >
-          <span className="btn-emoji">{save.muted ? '🔇' : '🔊'}</span>
-        </button>
+        <div className="title-top-right">
+          <button
+            type="button"
+            className="wood-btn icon-btn guide-q-btn"
+            onClick={() => {
+              onUnlockAudio();
+              onOpenGuide(pillar);
+            }}
+            aria-label="Open Dino Guide"
+          >
+            <span className="btn-emoji">?</span>
+          </button>
+
+          <button
+            type="button"
+            className="wood-btn icon-btn"
+            onClick={() => {
+              onUnlockAudio();
+              onToggleMute();
+            }}
+            aria-label={save.muted ? 'Unmute Sound' : 'Mute Sound'}
+          >
+            <span className="btn-emoji">{save.muted ? '🔇' : '🔊'}</span>
+          </button>
+        </div>
       </div>
 
       <div className="title-center">

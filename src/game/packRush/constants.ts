@@ -31,9 +31,12 @@ export const DINO_DASH_SLAM_DMG = 28;
 export const DINO_DASH_KNOCKBACK = 110;
 
 export const RALLY_COOLDOWN = 8.0;
-export const RALLY_DURATION = 8.0;
-export const RALLY_MAX_UNITS = 6;
-export const RALLY_RADIUS = 320;
+export const RALLY_DURATION = 5.0;
+export const RALLY_MAX_UNITS = 48;
+export const RALLY_RADIUS = 1600;
+export const PAD_CALLOUT_RADIUS = 85;
+export const STEGO_SLOW_FACTOR = 0.8;
+export const STEGO_SLOW_DURATION = 1.2;
 export const HERO_HOLD_RALLY_TIME = 0.8;
 
 export const PAYDAY_MAGNET_DURATION = 4.0;
@@ -42,6 +45,69 @@ export const BARRICADE_LEAP_DURATION = 0.35;
 
 export const MAX_ACTIVE_INVADERS = 88;
 export const MAX_ACTIVE_COINS = 160;
+export const MAX_ACTIVE_PACK_UNITS = 48;
+
+// Main Golden Egg Nest continuous soldier spawner cadence & pop-on-contact damage.
+export const NEST_SPAWN_CONFIG: Record<
+  1 | 2 | 3,
+  { count: number; volcanoInterval: number; sunnyInterval: number; damage: number }
+> = {
+  1: { count: 1, volcanoInterval: 1.8, sunnyInterval: 1.4, damage: 40 },
+  2: { count: 2, volcanoInterval: 1.35, sunnyInterval: 1.05, damage: 50 },
+  3: { count: 3, volcanoInterval: 1.0, sunnyInterval: 0.8, damage: 60 },
+};
+
+// Dino Cave continuous soldier spawner cadence & burst composition.
+export const CAVE_SPAWN_CONFIG: Record<
+  1 | 2 | 3,
+  { volcanoInterval: number; sunnyInterval: number; composition: PackDinoKind[] }
+> = {
+  1: { volcanoInterval: 2.6, sunnyInterval: 2.1, composition: ['raptor', 'raptor'] },
+  2: { volcanoInterval: 2.0, sunnyInterval: 1.6, composition: ['trike', 'raptor', 'raptor'] },
+  3: { volcanoInterval: 1.55, sunnyInterval: 1.25, composition: ['rex', 'raptor', 'raptor'] },
+};
+
+// Pop-on-contact impact profiles per rushing soldier tier.
+export const POP_SOLDIER_STATS: Record<
+  PackDinoKind,
+  {
+    hp: number;
+    damage: number;
+    splashRadius: number;
+    knockback: number;
+    ignoreArmor: boolean;
+    moveSpeed: number;
+    radius: number;
+  }
+> = {
+  raptor: {
+    hp: 40,
+    damage: 40,
+    splashRadius: 0,
+    knockback: 55,
+    ignoreArmor: false,
+    moveSpeed: 185,
+    radius: 14,
+  },
+  trike: {
+    hp: 100,
+    damage: 85,
+    splashRadius: 42,
+    knockback: 115,
+    ignoreArmor: true,
+    moveSpeed: 148,
+    radius: 19,
+  },
+  rex: {
+    hp: 180,
+    damage: 140,
+    splashRadius: 65,
+    knockback: 150,
+    ignoreArmor: true,
+    moveSpeed: 138,
+    radius: 24,
+  },
+};
 
 export const HERO_TIER_STATS: Record<1 | 2 | 3, { radius: number; dmgMult: number; nestHp: number; defenders: number }> = {
   1: { radius: 24, dmgMult: 1.0, nestHp: 500, defenders: 0 },

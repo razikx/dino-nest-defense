@@ -3,7 +3,7 @@ import { drawAmberGem, drawCritter, drawSillyHat } from '../drawCharacters';
 import type { GameMode, HatId, Vec2 } from '../types';
 import {
   BARRICADE_LEAP_DURATION,
-  CAVE_RESPAWN_TIME,
+  PAD_CALLOUT_RADIUS,
   HERO_MAGNET_SUNNY,
   HERO_MAGNET_VOLCANO,
   WORLD_H,
@@ -169,7 +169,8 @@ export class PackRushRenderer {
 
     ctx.restore();
 
-    // Screen-space HUD overlays on canvas: Edge-pinned Danger Arrows & Floating Joystick.
+    // Screen-space HUD overlays on canvas: Pad Callout Pill, Edge-pinned Danger Arrows & Floating Joystick.
+    this.drawPadCalloutPill(ctx, state);
     this.drawDangerArrows(ctx, state);
     this.drawJoystick(ctx, state.joystick);
   }
@@ -394,9 +395,12 @@ export class PackRushRenderer {
 
         this.drawGroundRune(ctx, pad.kind, pad.radius);
       } else {
-        // Pop-in bounce scale animation (0.4 -> 1.15 -> 1.0 over 0.24s)
+        // Build pop-in (0.4 -> 1.15 -> 1.0) or Spawn burst bounce (1.0 -> 1.12 -> 1.0)
         let popScale = 1;
-        if (pad.popTimer > 0) {
+        if (pad.spawnFlashTimer > 0) {
+          const p = 1 - pad.spawnFlashTimer / 0.14;
+          popScale = 1 + Math.sin(p * Math.PI) * 0.12;
+        } else if (pad.popTimer > 0) {
           const p = 1 - pad.popTimer / 0.24;
           popScale = p < 0.65 ? 0.4 + (p / 0.65) * 0.75 : 1.15 - ((p - 0.65) / 0.35) * 0.15;
         }
@@ -422,26 +426,33 @@ export class PackRushRenderer {
           ctx.fill();
         }
 
-        // Cave 5s mid-wave respawn circular pie
-        if (pad.kind === 'cave' && pad.status === 'BUILT' && pad.respawnTimers.length > 0) {
-          const frac = 1 - Math.max(0, pad.respawnTimers[0]) / CAVE_RESPAWN_TIME;
+        // Continuous Soldier Spawn-Timer Ring on Main Nest (r=42) & built Dino Caves (r=18)
+        if (
+          state.siegePhase === 'SIEGE' &&
+          pad.status === 'BUILT' &&
+          (pad.kind === 'nest' || pad.kind === 'cave') &&
+          pad.spawnInterval > 0
+        ) {
+          const frac = Math.min(1, Math.max(0, pad.spawnTimer / pad.spawnInterval));
+          const isFlashing = pad.spawnFlashTimer > 0;
+          const ringR = pad.kind === 'nest' ? 42 : 18;
+          const ringY = pad.kind === 'nest' ? 0 : -pad.radius - 20;
           ctx.save();
-          ctx.translate(0, -pad.radius - 18);
+          ctx.translate(0, ringY);
           ctx.beginPath();
-          ctx.arc(0, 0, 14, 0, Math.PI * 2);
-          ctx.fillStyle = 'rgba(28, 25, 23, 0.78)';
-          ctx.fill();
-          ctx.beginPath();
-          ctx.moveTo(0, 0);
-          ctx.arc(0, 0, 12, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * frac);
-          ctx.closePath();
-          ctx.fillStyle = '#22C55E';
-          ctx.fill();
-          ctx.strokeStyle = '#FEF3C7';
-          ctx.lineWidth = 2;
-          ctx.beginPath();
-          ctx.arc(0, 0, 14, 0, Math.PI * 2);
+          ctx.arc(0, 0, ringR, 0, Math.PI * 2);
+          ctx.strokeStyle = 'rgba(28, 25, 23, 0.45)';
+          ctx.lineWidth = 4;
           ctx.stroke();
+
+          if (frac > 0.01 || isFlashing) {
+            ctx.beginPath();
+            ctx.arc(0, 0, ringR, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * (isFlashing ? 1 : frac));
+            ctx.strokeStyle = isFlashing ? '#FFFFFF' : frac > 0.75 ? '#FACC15' : '#4ADE80';
+            ctx.lineWidth = 4;
+            ctx.lineCap = 'round';
+            ctx.stroke();
+          }
           ctx.restore();
         }
       }
@@ -1148,6 +1159,15 @@ export class PackRushRenderer {
   private drawInvader(ctx: CanvasRenderingContext2D, inv: SwarmInvader, time: number): void {
     ctx.save();
     ctx.translate(inv.x, inv.y);
+    if (inv.slowTimer > 0) {
+      ctx.beginPath();
+      ctx.ellipse(0, inv.radius * 0.55, inv.radius * 1.15, inv.radius * 0.55, 0, 0, Math.PI * 2);
+      ctx.fillStyle = 'rgba(132, 204, 22, 0.42)';
+      ctx.fill();
+      ctx.strokeStyle = '#ECFCCB';
+      ctx.lineWidth = 1.6;
+      ctx.stroke();
+    }
     drawCritter(ctx, inv.id, inv.radius, { wobble: inv.wobblePhase + time * 4, hitFlash: inv.hitFlashTimer > 0, flyingOffset: inv.flying });
 
     if (inv.hp < inv.maxHp) {
@@ -1211,6 +1231,27 @@ export class PackRushRenderer {
         ctx.strokeStyle = pt.color;
         ctx.lineWidth = 4 * (1 - t * 0.6);
         ctx.stroke();
+      } else if (pt.kind === 'star') {
+        const pts = pt.points ?? 6;
+        const outerR = pt.radius * (0.65 + t * 0.5);
+        const innerR = outerR * 0.48;
+        ctx.beginPath();
+        for (let s = 0; s < pts * 2; s++) {
+          const r = s % 2 === 0 ? outerR : innerR;
+          const ang = (s * Math.PI) / pts - Math.PI / 2;
+          const sx = pt.x + Math.cos(ang) * r;
+          const sy = pt.y + Math.sin(ang) * r;
+          if (s === 0) ctx.moveTo(sx, sy);
+          else ctx.lineTo(sx, sy);
+        }
+        ctx.closePath();
+        ctx.fillStyle = pt.color;
+        ctx.fill();
+        if (pt.strokeColor) {
+          ctx.strokeStyle = pt.strokeColor;
+          ctx.lineWidth = 2.6;
+          ctx.stroke();
+        }
       } else {
         ctx.beginPath();
         ctx.arc(pt.x, pt.y, pt.radius * (1 - t * 0.35), 0, Math.PI * 2);
@@ -1285,6 +1326,118 @@ export class PackRushRenderer {
       ctx.fillStyle = `rgba(254, 240, 138, ${(0.26 * state.paydayFlash).toFixed(3)})`;
       ctx.fillRect(0, 0, WORLD_W, WORLD_H);
     }
+  }
+
+  /** Floating drawRoundRect pill above the closest pad within 85px of the Alpha Hero. */
+  private drawPadCalloutPill(ctx: CanvasRenderingContext2D, state: PackRushRenderState): void {
+    const { hero, pads, amber } = state;
+    if (hero.respawnTimer > 0) return;
+
+    let closest: BuildPadState | null = null;
+    let bestDistSq = PAD_CALLOUT_RADIUS * PAD_CALLOUT_RADIUS;
+    for (let i = 0; i < pads.length; i++) {
+      const pad = pads[i];
+      const dx = hero.x - pad.x;
+      const dy = hero.y - pad.y;
+      const dSq = dx * dx + dy * dy;
+      if (dSq <= bestDistSq) {
+        bestDistSq = dSq;
+        closest = pad;
+      }
+    }
+    if (!closest) return;
+
+    const copy = this.getPadCalloutCopy(closest);
+    if (!copy) return;
+
+    const remaining = getRemainingPadCost(closest);
+    const affordable = remaining !== null && amber >= remaining;
+    const { cssW, cssH, scale, offsetX, offsetY } = this.camera;
+    const rawX = offsetX + closest.x * scale;
+    const rawY = offsetY + (closest.y - closest.radius - 26) * scale;
+
+    ctx.save();
+    ctx.font = '800 13px system-ui, -apple-system, sans-serif';
+    const titleW = ctx.measureText(copy.title).width;
+    const sepW = copy.cue ? ctx.measureText(' • ').width : 0;
+    const cueW = copy.cue ? ctx.measureText(copy.cue).width : 0;
+    const padX = 12;
+    const pillW = Math.ceil(titleW + sepW + cueW + padX * 2);
+    const pillH = 28;
+
+    const sx = Math.max(pillW / 2 + 12, Math.min(cssW - pillW / 2 - 12, rawX));
+    const sy = Math.max(66, Math.min(cssH - 28, rawY));
+
+    drawRoundRect(ctx, sx - pillW / 2, sy - pillH / 2, pillW, pillH, 14);
+    ctx.fillStyle = 'rgba(28, 25, 23, 0.9)';
+    ctx.fill();
+    ctx.lineWidth = 2;
+    ctx.strokeStyle = affordable ? '#FACC15' : '#94A3B8';
+    ctx.stroke();
+
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'middle';
+    let cursorX = sx - pillW / 2 + padX;
+    ctx.fillStyle = '#FFFFFF';
+    ctx.fillText(copy.title, cursorX, sy + 0.5);
+    cursorX += titleW;
+
+    if (copy.cue) {
+      ctx.fillStyle = '#FACC15';
+      ctx.fillText(' • ', cursorX, sy + 0.5);
+      cursorX += sepW;
+      ctx.fillStyle = '#7DD3FC';
+      ctx.fillText(copy.cue, cursorX, sy + 0.5);
+    }
+    ctx.restore();
+  }
+
+  private getPadCalloutCopy(pad: BuildPadState): { title: string; cue: string } | null {
+    if (pad.status === 'LOCKED') {
+      return { title: `Needs Nest Lv.${pad.unlockNestLevel} 🥚`, cue: '' };
+    }
+    if (pad.status === 'DESTROYED') {
+      return { title: 'Auto-Rebuilds', cue: 'Next Wave' };
+    }
+
+    const nextLv = pad.level < 3 ? pad.level + 1 : 3;
+    if (pad.kind === 'nest') {
+      if (pad.level >= 3) return { title: 'Nest Lv.3', cue: 'Max Soldiers' };
+      return nextLv === 2
+        ? { title: 'Nest Lv.2', cue: 'Faster Soldiers' }
+        : { title: 'Nest Lv.3', cue: 'Max Soldiers' };
+    }
+    if (pad.kind === 'cave') {
+      if (pad.level === 0) return { title: 'Raptor Cave', cue: 'Faster Rush' };
+      if (pad.level === 1) return { title: 'Trike Cave', cue: 'Splash Charge' };
+      if (pad.level === 2) return { title: 'Rex Lair', cue: 'Mega Stomp' };
+      return { title: 'Rex Lair MAX', cue: 'Mega Stomp' };
+    }
+    if (pad.kind === 'barricade') {
+      if (pad.level === 0) return { title: 'Barricade', cue: 'Slows Horde' };
+      if (pad.level === 1) return { title: 'Stone Wall', cue: '+HP' };
+      if (pad.level === 2) return { title: 'Thorn Wall', cue: 'Reflects' };
+      return { title: 'Thorn Wall MAX', cue: 'Reflects' };
+    }
+    if (pad.kind === 'ptero_tower') {
+      if (pad.level === 0) return { title: 'Ptero Tower', cue: 'Hits Flyers' };
+      if (pad.level === 1) return { title: 'Twin Perch', cue: '2x Shots' };
+      if (pad.level === 2) return { title: 'Fire Nest', cue: 'Pierces' };
+      return { title: 'Fire Nest MAX', cue: 'Pierces' };
+    }
+    if (pad.kind === 'stego_slinger') {
+      if (pad.level === 0) return { title: 'Stego Slinger', cue: 'Splash + Slow' };
+      if (pad.level === 1) return { title: 'Heavy Melons', cue: 'Big Splash' };
+      if (pad.level === 2) return { title: 'Cluster Pop', cue: '3x Boom' };
+      return { title: 'Cluster Pop MAX', cue: '3x Boom' };
+    }
+    if (pad.kind === 'berry_patch') {
+      if (pad.level === 0) return { title: 'Berry Patch', cue: '+8 Coins' };
+      if (pad.level === 1) return { title: 'Berry Patch', cue: '+15 Coins' };
+      if (pad.level === 2) return { title: 'Berry Patch', cue: '+25 Coins' };
+      return { title: 'Berry Patch MAX', cue: '+25 Coins' };
+    }
+    return null;
   }
 
   private drawDangerArrows(ctx: CanvasRenderingContext2D, state: PackRushRenderState): void {

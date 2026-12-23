@@ -13,6 +13,15 @@ interface BuildWheelProps {
   onDismiss: () => void;
 }
 
+const TOWER_QUICK_LABELS: Record<TowerId, { short: string; cue: string }> = {
+  raptor: { short: 'Raptor', cue: 'Fast/Air' },
+  dilopho: { short: 'Dilopho', cue: 'Slows' },
+  ankylo: { short: 'Ankylo', cue: 'Splash' },
+  ptero: { short: 'Ptero', cue: 'Anti-Air' },
+  stego: { short: 'Stego', cue: 'Armor Boom' },
+  brachio: { short: 'Brachio', cue: '+Amber' },
+};
+
 export function BuildWheel({
   selectedPad,
   amber,
@@ -28,20 +37,30 @@ export function BuildWheel({
   const isCompact = Math.min(vw, vh) < 600;
 
   const isUpgradeWheel = selectedPad.tower !== null;
-  const wheelRadius = isUpgradeWheel ? (isCompact ? 62 : 74) : isCompact ? 78 : 96;
+  const wheelRadius = isUpgradeWheel ? (isCompact ? 62 : 74) : isCompact ? 80 : 98;
   const btnSize = isCompact ? 48 : 58;
   const btnRadius = btnSize / 2;
 
-  // Clamp wheel center strictly inside safe viewport area (clears top HUD bar and iOS edges).
-  const margin = wheelRadius + btnRadius + 16;
+  // Clamp wheel center strictly inside safe viewport area (+14px buffer for role pills).
+  const margin = wheelRadius + btnRadius + 30;
   const minX = margin;
   const maxX = Math.max(minX, vw - margin);
-  const minY = Math.max(72 + btnRadius + 12, margin);
-  const maxY = Math.max(minY, vh - margin);
+
+  // Upgrade wheel: identity pill sits above the Upgrade button; keep its top edge below the top HUD bar.
+  const pillOffsetY = wheelRadius + 66;
+  const hudSafeTop = 76;
+  const buildMinY = Math.max(72 + btnRadius + 24, margin);
+  const upgradeMinY = Math.max(buildMinY, pillOffsetY + hudSafeTop);
+  const maxY = Math.max(margin, vh - margin);
+  const minY = Math.min(isUpgradeWheel ? upgradeMinY : buildMinY, maxY);
 
   const wheelX = Math.min(maxX, Math.max(minX, selectedPad.screenX));
   const wheelY = Math.min(maxY, Math.max(minY, selectedPad.screenY));
   const clampedDist = Math.hypot(wheelX - selectedPad.screenX, wheelY - selectedPad.screenY);
+
+  const placedTower = selectedPad.tower;
+  const placedDef = placedTower ? TOWERS[placedTower.id] : null;
+  const placedCue = placedTower ? TOWER_QUICK_LABELS[placedTower.id].cue : '';
 
   return (
     <div className="wheel-overlay" onPointerDown={onDismiss}>
@@ -79,6 +98,7 @@ export function BuildWheel({
         {!isUpgradeWheel ? (
           TOWER_ORDER.map((towerId, idx) => {
             const def = TOWERS[towerId];
+            const quick = TOWER_QUICK_LABELS[towerId];
             const cost = def.levels[0].cost;
             const affordable = amber >= cost;
             const antiAirHint = highlightAntiAir && (towerId === 'ptero' || towerId === 'raptor');
@@ -104,7 +124,7 @@ export function BuildWheel({
                   transform: `translate(${bx - btnRadius}px, ${by - btnRadius}px)`,
                 }}
                 onClick={() => onBuild(selectedPad.padId, towerId)}
-                aria-label={`Build ${def.name} for ${cost} Amber`}
+                aria-label={`Build ${def.name} (${quick.cue}) for ${cost} Amber`}
               >
                 {antiAirHint && <span className="slot-wing-badge">🪽</span>}
                 <PortraitCanvas
@@ -117,17 +137,29 @@ export function BuildWheel({
                 <span className={affordable ? 'slot-cost' : 'slot-cost unaffordable'}>
                   {cost}
                 </span>
+                <span className="slot-role-tag" aria-hidden="true">
+                  <strong>{quick.short}</strong> • {quick.cue}
+                </span>
               </button>
             );
           })
         ) : (
           <>
-            {selectedPad.tower && selectedPad.tower.upgradeCost !== null ? (
+            {placedTower && placedDef && (
+              <div
+                className="wheel-identity-pill"
+                style={{ transform: `translate(-50%, ${-pillOffsetY}px)` }}
+              >
+                {placedDef.name} Lv.{placedTower.level} • {placedCue}
+              </div>
+            )}
+
+            {placedTower && placedTower.upgradeCost !== null ? (
               <button
                 type="button"
-                disabled={amber < selectedPad.tower.upgradeCost}
+                disabled={amber < placedTower.upgradeCost}
                 className={
-                  amber >= selectedPad.tower.upgradeCost
+                  amber >= placedTower.upgradeCost
                     ? 'wheel-action-btn upgrade-btn'
                     : 'wheel-action-btn upgrade-btn dimmed'
                 }
@@ -135,10 +167,10 @@ export function BuildWheel({
                   transform: `translate(-34px, ${-wheelRadius - 30}px)`,
                 }}
                 onClick={() => onUpgrade(selectedPad.padId)}
-                aria-label={`Upgrade for ${selectedPad.tower.upgradeCost} Amber`}
+                aria-label={`Upgrade for ${placedTower.upgradeCost} Amber`}
               >
                 <span className="action-arrow">⬆</span>
-                <span className="action-cost tabular-num">{selectedPad.tower.upgradeCost}</span>
+                <span className="action-cost tabular-num">{placedTower.upgradeCost}</span>
               </button>
             ) : (
               <div
@@ -149,7 +181,7 @@ export function BuildWheel({
               </div>
             )}
 
-            {selectedPad.tower && (
+            {placedTower && (
               <button
                 type="button"
                 className="wheel-action-btn sell-btn"
@@ -157,10 +189,10 @@ export function BuildWheel({
                   transform: `translate(-34px, ${wheelRadius - 26}px)`,
                 }}
                 onClick={() => onSell(selectedPad.padId)}
-                aria-label={`Sell for +${selectedPad.tower.sellRefund} Amber`}
+                aria-label={`Sell for +${placedTower.sellRefund} Amber`}
               >
                 <span className="action-arrow">🔶</span>
-                <span className="action-cost tabular-num">+{selectedPad.tower.sellRefund}</span>
+                <span className="action-cost tabular-num">+{placedTower.sellRefund}</span>
               </button>
             )}
           </>

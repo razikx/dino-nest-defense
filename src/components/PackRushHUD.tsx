@@ -3,6 +3,7 @@ import type { PackRushHudSnapshot } from '../game/packRush/types';
 interface PackRushHUDProps {
   hud: PackRushHudSnapshot;
   onToggleSpeed: () => void;
+  onOpenGuide: () => void;
   onToggleMute: () => void;
   onTogglePause: () => void;
   onBattleHorn: () => void;
@@ -13,6 +14,7 @@ interface PackRushHUDProps {
 export function PackRushHUD({
   hud,
   onToggleSpeed,
+  onOpenGuide,
   onToggleMute,
   onTogglePause,
   onBattleHorn,
@@ -119,6 +121,14 @@ export function PackRushHUD({
             aria-label={`Game Speed ${hud.speed}x`}
           >
             {hud.speed}x
+          </button>
+          <button
+            type="button"
+            className="wood-btn hud-icon-btn guide-q-btn"
+            onClick={onOpenGuide}
+            aria-label="Open Dino Guide"
+          >
+            ?
           </button>
           <button
             type="button"

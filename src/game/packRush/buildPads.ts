@@ -1,15 +1,18 @@
 import type { GameMode } from '../types';
 import {
   BERRY_PAYDAY_BONUS,
-  CAVE_RESPAWN_TIME,
-  CAVE_SQUADS,
+  CAVE_SPAWN_CONFIG,
   COIN_DRAIN_RATE,
   HERO_TIER_STATS,
+  MAX_ACTIVE_PACK_UNITS,
+  NEST_SPAWN_CONFIG,
   PAD_COSTS,
   PAD_MAX_HP,
   PAD_RADIUS,
   PAD_TRIGGER_BUFFER,
+  POP_SOLDIER_STATS,
   PTERO_STATS,
+  RALLY_DURATION,
   STEGO_STATS,
 } from './constants';
 import type {
@@ -17,6 +20,7 @@ import type {
   HeroState,
   PackDinoKind,
   PackUnit,
+  SiegePhase,
   SwarmInvader,
   ValleyDef,
 } from './types';
@@ -48,6 +52,9 @@ export function createInitialPads(valley: ValleyDef): BuildPadState[] {
       fireCooldown2: 0.25,
       popTimer: 0,
       hitFlashTimer: 0,
+      spawnTimer: 0,
+      spawnInterval: isNest ? NEST_SPAWN_CONFIG[1].volcanoInterval : 0,
+      spawnFlashTimer: 0,
       respawnTimers: [],
     };
   });
@@ -83,51 +90,184 @@ export function unlockPadsForNestLevel(pads: BuildPadState[], nestLevel: 1 | 2 |
   }
 }
 
-export function getDesiredCaveSquadSize(level: 1 | 2 | 3, mode: GameMode): number {
-  return CAVE_SQUADS[level].length + (mode === 'sunny' ? 1 : 0);
+export function getNestSpawnInterval(level: 1 | 2 | 3, mode: GameMode): number {
+  const cfg = NEST_SPAWN_CONFIG[level];
+  return mode === 'sunny' ? cfg.sunnyInterval : cfg.volcanoInterval;
 }
 
-export function spawnPackUnitFromCave(
-  cave: BuildPadState,
-  slotIndex: number,
-  uid: number,
-  mode: GameMode,
-): PackUnit {
-  const level = (cave.level === 0 ? 1 : cave.level) as 1 | 2 | 3;
-  const templates = CAVE_SQUADS[level];
-  // Sunny Stampede adds +1 bonus Raptor per built cave.
-  const tpl =
-    slotIndex < templates.length
-      ? templates[slotIndex]
-      : { kind: 'raptor' as const, hp: 60, damage: 13, attackRate: 1.6, moveSpeed: 165, radius: 14 };
+export function getCaveSpawnInterval(level: 1 | 2 | 3, mode: GameMode): number {
+  const cfg = CAVE_SPAWN_CONFIG[level];
+  return mode === 'sunny' ? cfg.sunnyInterval : cfg.volcanoInterval;
+}
 
-  const angle = (slotIndex / Math.max(1, getDesiredCaveSquadSize(level, mode))) * Math.PI * 2;
-  const jitter = 18;
-  return {
-    uid,
-    cavePadId: cave.id,
-    kind: tpl.kind,
-    x: cave.x + Math.cos(angle) * jitter,
-    y: cave.y + Math.sin(angle) * jitter,
+export function countAlivePackUnits(packUnits: PackUnit[]): number {
+  let count = 0;
+  for (let i = 0; i < packUnits.length; i++) {
+    if (packUnits[i].alive) count++;
+  }
+  return count;
+}
+
+export function spawnRushingSoldier(
+  pad: BuildPadState,
+  kind: PackDinoKind,
+  damageOverride: number | null,
+  packUnits: PackUnit[],
+  nextUid: () => number,
+  slotOffset = 0,
+  totalInBurst = 1,
+  steerDuration = 0,
+): PackUnit | null {
+  if (countAlivePackUnits(packUnits) >= MAX_ACTIVE_PACK_UNITS) return null;
+
+  const stats = POP_SOLDIER_STATS[kind];
+  const spreadAngle =
+    totalInBurst <= 1
+      ? -Math.PI / 2
+      : -Math.PI / 2 + ((slotOffset / (totalInBurst - 1)) - 0.5) * 1.1;
+  const exitDist = pad.kind === 'nest' ? pad.radius + 8 : pad.radius + 4;
+  const x = pad.x + Math.cos(spreadAngle) * exitDist;
+  const y = pad.y + Math.sin(spreadAngle) * exitDist;
+
+  const unit: PackUnit = {
+    uid: nextUid(),
+    cavePadId: pad.id,
+    kind,
+    x,
+    y,
     vx: 0,
     vy: 0,
     facingLeft: false,
-    hp: tpl.hp,
-    maxHp: tpl.hp,
-    damage: tpl.damage,
-    attackRate: tpl.attackRate,
+    hp: stats.hp,
+    maxHp: stats.hp,
+    damage: damageOverride ?? stats.damage,
+    attackRate: 1,
     attackCooldown: 0,
-    moveSpeed: tpl.moveSpeed,
-    radius: tpl.radius,
-    rallyX: cave.rallyPos.x + Math.cos(angle) * 28,
-    rallyY: cave.rallyPos.y + Math.sin(angle) * 24,
-    rallyFollowTimer: 0,
-    chargeReady: tpl.kind === 'trike',
+    moveSpeed: stats.moveSpeed,
+    radius: stats.radius,
+    rallyX: pad.rallyPos.x,
+    rallyY: pad.rallyPos.y,
+    rallyFollowTimer: steerDuration,
+    chargeReady: kind === 'trike',
     leapTimer: 0,
     hitFlashTimer: 0,
-    walkPhase: slotIndex * 0.9,
+    walkPhase: slotOffset * 1.1,
+    splashRadius: stats.splashRadius,
+    knockback: stats.knockback,
+    ignoreArmor: stats.ignoreArmor,
+    recalling: false,
     alive: true,
   };
+  packUnits.push(unit);
+  return unit;
+}
+
+/** Launches a soldier burst from the Main Golden Egg Nest or a built Dino Cave. */
+export function spawnSpawnerBurst(
+  pad: BuildPadState,
+  packUnits: PackUnit[],
+  _mode: GameMode,
+  nextUid: () => number,
+  steerDuration = 0,
+): number {
+  if (pad.status !== 'BUILT' || pad.level === 0) return 0;
+  const level = pad.level as 1 | 2 | 3;
+  let spawned = 0;
+
+  if (pad.kind === 'nest') {
+    const cfg = NEST_SPAWN_CONFIG[level];
+    for (let i = 0; i < cfg.count; i++) {
+      if (spawnRushingSoldier(pad, 'raptor', cfg.damage, packUnits, nextUid, i, cfg.count, steerDuration)) {
+        spawned++;
+      }
+    }
+  } else if (pad.kind === 'cave') {
+    const cfg = CAVE_SPAWN_CONFIG[level];
+    const comp = cfg.composition;
+    for (let i = 0; i < comp.length; i++) {
+      if (spawnRushingSoldier(pad, comp[i], null, packUnits, nextUid, i, comp.length, steerDuration)) {
+        spawned++;
+      }
+    }
+  }
+
+  if (spawned > 0) {
+    pad.spawnFlashTimer = 0.14;
+    pad.popTimer = Math.max(pad.popTimer, 0.14);
+  }
+  return spawned;
+}
+
+/** Ticks continuous Main Nest & Dino Cave spawn-progress rings during Siege waves. */
+export function updateContinuousSpawners(
+  pads: BuildPadState[],
+  packUnits: PackUnit[],
+  mode: GameMode,
+  siegePhase: SiegePhase,
+  dt: number,
+  nextUid: () => number,
+  onBurst?: (pad: BuildPadState, spawned: number) => void,
+): void {
+  for (let i = 0; i < pads.length; i++) {
+    const pad = pads[i];
+    if (pad.spawnFlashTimer > 0) {
+      pad.spawnFlashTimer = Math.max(0, pad.spawnFlashTimer - dt);
+    }
+
+    if (pad.kind !== 'nest' && pad.kind !== 'cave') continue;
+    if (pad.status !== 'BUILT' || pad.level === 0) {
+      pad.spawnTimer = 0;
+      pad.spawnInterval = 0;
+      continue;
+    }
+
+    const level = pad.level as 1 | 2 | 3;
+    const interval =
+      pad.kind === 'nest'
+        ? getNestSpawnInterval(level, mode)
+        : getCaveSpawnInterval(level, mode);
+    pad.spawnInterval = interval;
+
+    if (siegePhase !== 'SIEGE') {
+      pad.spawnTimer = 0;
+      continue;
+    }
+
+    pad.spawnTimer += dt;
+    if (pad.spawnTimer >= interval) {
+      pad.spawnTimer = Math.max(0, pad.spawnTimer - interval);
+      const spawned = spawnSpawnerBurst(pad, packUnits, mode, nextUid, 0);
+      if (spawned > 0 && onBurst) {
+        onBurst(pad, spawned);
+      }
+    }
+  }
+}
+
+/** Rally Whistle: instant bonus burst from Nest + every built Cave, steering all soldiers for 5s. */
+export function triggerBonusStampedeBurst(
+  pads: BuildPadState[],
+  packUnits: PackUnit[],
+  mode: GameMode,
+  nextUid: () => number,
+): { spawned: number; steered: number } {
+  let spawned = 0;
+  for (let i = 0; i < pads.length; i++) {
+    const pad = pads[i];
+    if ((pad.kind === 'nest' || pad.kind === 'cave') && pad.status === 'BUILT' && pad.level > 0) {
+      spawned += spawnSpawnerBurst(pad, packUnits, mode, nextUid, RALLY_DURATION);
+    }
+  }
+
+  let steered = 0;
+  for (let i = 0; i < packUnits.length; i++) {
+    const u = packUnits[i];
+    if (u.alive && !u.recalling) {
+      u.rallyFollowTimer = RALLY_DURATION;
+      steered++;
+    }
+  }
+  return { spawned, steered };
 }
 
 export interface StepToBuildCallbacks {
@@ -217,113 +357,15 @@ function completePadUpgrade(pad: BuildPadState, allPads: BuildPadState[]): void 
   }
 }
 
-/**
- * Returns the first template slot this Cave is missing, comparing alive units per kind against
- * CAVE_SQUADS[level] (+1 bonus Raptor in Sunny Stampede). Front-line tanks (rex/trike) are
- * restored before raptors, so a fallen Rex never respawns as an extra Raptor.
- */
-export function findMissingCaveSlot(
-  cave: BuildPadState,
-  packUnits: PackUnit[],
-  mode: GameMode,
-): number {
-  const level = (cave.level === 0 ? 1 : cave.level) as 1 | 2 | 3;
-  const templates = CAVE_SQUADS[level];
-  const aliveByKind: Record<PackDinoKind, number> = { rex: 0, trike: 0, raptor: 0 };
-  for (let i = 0; i < packUnits.length; i++) {
-    const u = packUnits[i];
-    if (u.cavePadId === cave.id && u.alive) aliveByKind[u.kind]++;
-  }
-
-  const priority: PackDinoKind[] = ['rex', 'trike', 'raptor'];
-  for (let p = 0; p < priority.length; p++) {
-    const kind = priority[p];
-    const expected = templates.filter((t) => t.kind === kind).length + (kind === 'raptor' && mode === 'sunny' ? 1 : 0);
-    if (aliveByKind[kind] >= expected) continue;
-    let seen = 0;
-    for (let s = 0; s < templates.length; s++) {
-      if (templates[s].kind !== kind) continue;
-      if (seen === aliveByKind[kind]) return s;
-      seen++;
-    }
-    return templates.length;
-  }
-  return templates.length;
-}
-
-/** Synchronizes a Cave's squad immediately on build/upgrade or wave-clear heal. */
-export function syncCaveSquad(
-  cave: BuildPadState,
-  packUnits: PackUnit[],
-  mode: GameMode,
-  nextUid: () => number,
-  resetExisting = false,
-): void {
-  if (cave.kind !== 'cave' || cave.status !== 'BUILT' || cave.level === 0) return;
-
-  if (resetExisting) {
-    // Replace squad cleanly when upgrading cave tier so new Trikes/Rex deploy right away.
-    for (let i = packUnits.length - 1; i >= 0; i--) {
-      if (packUnits[i].cavePadId === cave.id) {
-        packUnits.splice(i, 1);
-      }
-    }
-    cave.respawnTimers.length = 0;
-  }
-
-  let aliveCount = 0;
-  for (let i = 0; i < packUnits.length; i++) {
-    if (packUnits[i].cavePadId === cave.id && packUnits[i].alive) aliveCount++;
-  }
-
-  const desired = getDesiredCaveSquadSize(cave.level as 1 | 2 | 3, mode);
-  while (aliveCount + cave.respawnTimers.length < desired) {
-    packUnits.push(spawnPackUnitFromCave(cave, findMissingCaveSlot(cave, packUnits, mode), nextUid(), mode));
-    aliveCount++;
-  }
-}
-
-/** Mid-wave 5s Cave respawn timer tick. */
-export function updateCaveRespawns(
-  pads: BuildPadState[],
-  packUnits: PackUnit[],
-  mode: GameMode,
-  dt: number,
-  nextUid: () => number,
-): void {
-  for (let i = 0; i < pads.length; i++) {
-    const pad = pads[i];
-    if (pad.kind !== 'cave' || pad.status !== 'BUILT' || pad.respawnTimers.length === 0) continue;
-
-    // Tick the front respawn timer so the cave pie fills smoothly over 5s.
-    pad.respawnTimers[0] -= dt;
-    if (pad.respawnTimers[0] <= 0) {
-      pad.respawnTimers.shift();
-      packUnits.push(spawnPackUnitFromCave(pad, findMissingCaveSlot(pad, packUnits, mode), nextUid(), mode));
-    }
-  }
-}
-
-export function queueCaveRespawn(pads: BuildPadState[], cavePadId: string): void {
-  for (let i = 0; i < pads.length; i++) {
-    const pad = pads[i];
-    if (pad.id === cavePadId && pad.status === 'BUILT') {
-      pad.respawnTimers.push(CAVE_RESPAWN_TIME);
-      return;
-    }
-  }
-}
-
-/** Wave-clear free Auto-Rebuild & 100% Pack Heal + Respawn + Berry Patch Payday. */
+/** Wave-clear free Auto-Rebuild, Berry Patch Payday, and clean soldier recall back to Nest/Caves. */
 export function runWaveClearRebuildAndPayday(
   pads: BuildPadState[],
   packUnits: PackUnit[],
-  mode: GameMode,
-  nextUid: () => number,
   onBerryPayday: (pad: BuildPadState, bonusCoins: number) => void,
 ): void {
   for (let i = 0; i < pads.length; i++) {
     const pad = pads[i];
+    pad.spawnTimer = 0;
     if (pad.kind !== 'nest' && (pad.status === 'DESTROYED' || pad.status === 'BUILT') && pad.level > 0) {
       if (pad.status === 'DESTROYED') {
         pad.status = 'BUILT';
@@ -338,18 +380,12 @@ export function runWaveClearRebuildAndPayday(
     }
   }
 
-  // Heal all surviving pack dinos to 100% HP and respawn any knocked-out squad members immediately.
+  // Cheer and dash remaining rushing soldiers cleanly back into their Nest/Caves.
   for (let i = 0; i < packUnits.length; i++) {
     const u = packUnits[i];
     if (u.alive) {
-      u.hp = u.maxHp;
-    }
-  }
-  for (let i = 0; i < pads.length; i++) {
-    const pad = pads[i];
-    if (pad.kind === 'cave' && pad.status === 'BUILT' && pad.level > 0) {
-      pad.respawnTimers.length = 0;
-      syncCaveSquad(pad, packUnits, mode, nextUid, false);
+      u.recalling = true;
+      u.rallyFollowTimer = 0;
     }
   }
 }
@@ -436,11 +472,13 @@ function findClosestInvader(
   range: number,
   invaders: SwarmInvader[],
   canHitAir: boolean,
-  preferAir: boolean,
+  prioritizeAir: boolean,
 ): SwarmInvader | null {
-  const rangeSq = range * range;
-  let best: SwarmInvader | null = null;
-  let bestScore = Infinity;
+  const rSq = range * range;
+  let bestAir: SwarmInvader | null = null;
+  let bestAirDist = Infinity;
+  let bestGround: SwarmInvader | null = null;
+  let bestGroundDist = Infinity;
 
   for (let i = 0; i < invaders.length; i++) {
     const inv = invaders[i];
@@ -449,13 +487,20 @@ function findClosestInvader(
     const dx = inv.x - x;
     const dy = inv.y - y;
     const dSq = dx * dx + dy * dy;
-    if (dSq > rangeSq) continue;
-    // Prioritize flying bats for Ptero Watchtowers so anti-air feels crisp.
-    const score = preferAir && inv.flying ? dSq * 0.35 : dSq;
-    if (score < bestScore) {
-      bestScore = score;
-      best = inv;
+    if (dSq > rSq) continue;
+
+    if (inv.flying) {
+      if (dSq < bestAirDist) {
+        bestAirDist = dSq;
+        bestAir = inv;
+      }
+    } else if (dSq < bestGroundDist) {
+      bestGroundDist = dSq;
+      bestGround = inv;
     }
   }
-  return best;
+
+  if (prioritizeAir && bestAir) return bestAir;
+  if (bestGround && bestAir) return bestGroundDist <= bestAirDist ? bestGround : bestAir;
+  return bestAir ?? bestGround;
 }

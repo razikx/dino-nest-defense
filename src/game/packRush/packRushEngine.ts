@@ -4,10 +4,10 @@ import { loadSaveData, persistSaveData, recordPackRushResult } from '../storage'
 import type { GameMode, SaveData, ValleyId } from '../types';
 import {
   getNestPad,
-  queueCaveRespawn,
   runWaveClearRebuildAndPayday,
-  syncCaveSquad,
-  updateCaveRespawns,
+  spawnSpawnerBurst,
+  triggerBonusStampedeBurst,
+  updateContinuousSpawners,
   updateOutpostCombat,
   updateStepToBuild,
   createInitialPads,
@@ -20,6 +20,8 @@ import {
   MAX_ACTIVE_INVADERS,
   PAYDAY_MAGNET_DURATION,
   RALLY_COOLDOWN,
+  STEGO_SLOW_DURATION,
+  STEGO_SLOW_FACTOR,
 } from './constants';
 import {
   applyFlockSeparation,
@@ -31,7 +33,6 @@ import {
   damageHero,
   getHeroMagnetRadius,
   triggerDinoDash,
-  triggerRallyWhistle,
   updateHero,
 } from './hero';
 import { PACK_RUSH_VALLEYS } from './maps';
@@ -398,12 +399,34 @@ export class PackRushEngine {
 
   activateRallyWhistle(): number {
     if (this.gamePhase !== 'PLAYING') return 0;
-    const count = triggerRallyWhistle(this.hero, this.packUnits, (x, y, rallied) => {
-      this.audio.playRallyWhistle();
-      this.spawnFloatingText(x, y - 34, rallied > 0 ? `RALLY ×${ralledLabel(rallied)}!` : 'RALLY!', '#38BDF8', 1.15);
-    });
+    if (this.hero.rallyCooldown > 0 || this.hero.respawnTimer > 0) return 0;
+
+    this.hero.rallyCooldown = RALLY_COOLDOWN;
+    this.hero.rallyRingTimer = 0.7;
+
+    const { spawned, steered } = triggerBonusStampedeBurst(
+      this.pads,
+      this.packUnits,
+      this.mode,
+      () => this.allocUid(),
+    );
+    this.audio.playRallyWhistle();
+
+    for (let i = 0; i < this.pads.length; i++) {
+      const pad = this.pads[i];
+      if ((pad.kind === 'nest' || pad.kind === 'cave') && pad.status === 'BUILT' && pad.level > 0) {
+        this.spawnRing(pad.x, pad.y, 18, 68, '#FACC15', 0.45);
+      }
+    }
+    this.spawnFloatingText(
+      this.hero.x,
+      this.hero.y - 38,
+      spawned > 0 ? `⚡ BONUS RUSH ×${spawned}!` : '⚡ RALLY!',
+      '#FACC15',
+      1.2,
+    );
     this.emitHud();
-    return count;
+    return steered;
   }
 
   // Pointer handlers: Floating Thumbstick (drag >= 12px) + Tap-to-Run (< 12px) + Hold-on-Hero Rally
@@ -571,15 +594,22 @@ export class PackRushEngine {
         this.audio.playBuildPop();
         this.spawnBurst(pad.x, pad.y, '#FEF3C7', 10);
         this.spawnFloatingText(pad.x, pad.y - 26, `Lv.${pad.level}!`, '#22C55E', 1.15);
-        if (pad.kind === 'cave') {
-          syncCaveSquad(pad, this.packUnits, this.mode, () => this.allocUid(), true);
+        if ((pad.kind === 'cave' || pad.kind === 'nest') && this.director.phase === 'SIEGE') {
+          spawnSpawnerBurst(pad, this.packUnits, this.mode, () => this.allocUid(), 0);
         }
         this.emitHud();
       },
     });
 
-    // 3. Mid-wave Cave 5s respawns
-    updateCaveRespawns(this.pads, this.packUnits, this.mode, dt, () => this.allocUid());
+    // 3. Continuous Main Nest & Dino Cave soldier spawning during Siege waves
+    updateContinuousSpawners(
+      this.pads,
+      this.packUnits,
+      this.mode,
+      this.director.phase,
+      dt,
+      () => this.allocUid(),
+    );
 
     // 4. Outpost & Nest Defender combat
     updateOutpostCombat(this.pads, this.invaders, dt, {
@@ -638,8 +668,6 @@ export class PackRushEngine {
     runWaveClearRebuildAndPayday(
       this.pads,
       this.packUnits,
-      this.mode,
-      () => this.allocUid(),
       (berryPad, bonus) => {
         this.spawnCoinShower(berryPad.x, berryPad.y, bonus);
         this.spawnFloatingText(berryPad.x, berryPad.y - 24, `+${bonus} 🔶`, '#FACC15', 1.1);
@@ -672,26 +700,45 @@ export class PackRushEngine {
       const u = this.packUnits[i];
       if (!u.alive) continue;
 
-      if (u.attackCooldown > 0) u.attackCooldown = Math.max(0, u.attackCooldown - dt);
       if (u.hitFlashTimer > 0) u.hitFlashTimer = Math.max(0, u.hitFlashTimer - dt);
       if (u.leapTimer > 0) u.leapTimer = Math.max(0, u.leapTimer - dt);
       if (u.rallyFollowTimer > 0) u.rallyFollowTimer = Math.max(0, u.rallyFollowTimer - dt);
 
-      // Find nearest ground invader within aggro range (260px, or 190px around Hero while rallied)
-      const anchorX = u.rallyFollowTimer > 0 ? this.hero.x : u.rallyX;
-      const anchorY = u.rallyFollowTimer > 0 ? this.hero.y : u.rallyY;
-      const aggroR = u.rallyFollowTimer > 0 ? 210 : 280;
+      // Wave-end recall: cheer and dash cleanly back into home Nest/Cave.
+      if (u.recalling) {
+        const home = this.pads.find((p) => p.id === u.cavePadId) ?? getNestPad(this.pads);
+        const dx = home.x - u.x;
+        const dy = home.y - u.y;
+        const dist = Math.hypot(dx, dy);
+        if (dist <= home.radius * 0.75 + 14) {
+          u.alive = false;
+          this.spawnDustPuffs(u.x, u.y, 2, '#FEF3C7');
+          continue;
+        }
+        const spd = u.moveSpeed * 1.35;
+        u.vx = (dx / dist) * spd;
+        u.vy = (dy / dist) * spd;
+        u.facingLeft = u.vx < -5;
+        u.x += u.vx * dt;
+        u.y += u.vy * dt;
+        u.walkPhase += dt * (spd * 0.075);
+        checkFriendlyBarricadeLeap(u, this.pads);
+        continue;
+      }
 
+      // Sprint straight toward nearest ground invader (steered toward Hero's side during Rally Whistle).
       let target: SwarmInvader | null = null;
-      let bestDistSq = aggroR * aggroR;
+      let bestScore = Infinity;
       for (let j = 0; j < this.invaders.length; j++) {
         const inv = this.invaders[j];
         if (!inv.alive || inv.flying) continue;
-        const dx = inv.x - anchorX;
-        const dy = inv.y - anchorY;
-        const dSq = dx * dx + dy * dy;
-        if (dSq < bestDistSq) {
-          bestDistSq = dSq;
+        const dUnit = Math.hypot(inv.x - u.x, inv.y - u.y);
+        const score =
+          u.rallyFollowTimer > 0
+            ? Math.hypot(inv.x - this.hero.x, inv.y - this.hero.y) * 0.65 + dUnit * 0.35
+            : dUnit;
+        if (score < bestScore) {
+          bestScore = score;
           target = inv;
         }
       }
@@ -700,25 +747,18 @@ export class PackRushEngine {
         const dx = target.x - u.x;
         const dy = target.y - u.y;
         const dist = Math.hypot(dx, dy);
-        const reach = u.radius + target.radius + 10;
-        if (dist <= reach) {
-          u.vx = 0;
-          u.vy = 0;
-          if (u.attackCooldown <= 0) {
-            u.attackCooldown = 1 / u.attackRate;
-            this.performPackAttack(u, target);
-          }
-        } else if (dist >= 1) {
+        if (dist >= 1) {
           u.vx = (dx / dist) * u.moveSpeed;
           u.vy = (dy / dist) * u.moveSpeed;
           u.facingLeft = u.vx < -5;
         }
       } else {
-        // Return smoothly to rally post or follow Hero
-        const dx = anchorX - u.x;
-        const dy = anchorY - u.y;
+        const goalX = u.rallyFollowTimer > 0 ? this.hero.x : u.rallyX;
+        const goalY = u.rallyFollowTimer > 0 ? this.hero.y : u.rallyY;
+        const dx = goalX - u.x;
+        const dy = goalY - u.y;
         const dist = Math.hypot(dx, dy);
-        if (dist > 22) {
+        if (dist > 24) {
           u.vx = (dx / dist) * u.moveSpeed;
           u.vy = (dy / dist) * u.moveSpeed;
           u.facingLeft = u.vx < -5;
@@ -731,39 +771,100 @@ export class PackRushEngine {
       u.x += u.vx * dt;
       u.y += u.vy * dt;
       const spd = Math.hypot(u.vx, u.vy);
-      if (spd > 8) u.walkPhase += dt * (spd * 0.07);
+      if (spd > 8) u.walkPhase += dt * (spd * 0.075);
 
-      // Friendly Pack Dinos leap right over friendly Barricades!
+      // Rushing soldiers leap right over friendly Barricades!
       checkFriendlyBarricadeLeap(u, this.pads);
+
+      // Pop-on-Contact 1v1 Impact with any ground invader.
+      let hitInvader: SwarmInvader | null = null;
+      for (let j = 0; j < this.invaders.length; j++) {
+        const inv = this.invaders[j];
+        if (!inv.alive || inv.flying) continue;
+        const reach = u.radius + inv.radius + 6;
+        const dx = inv.x - u.x;
+        const dy = inv.y - u.y;
+        if (dx * dx + dy * dy <= reach * reach) {
+          hitInvader = inv;
+          break;
+        }
+      }
+      if (hitInvader) {
+        this.popSoldierOnContact(u, hitInvader);
+      }
     }
   }
 
-  private performPackAttack(u: PackUnit, target: SwarmInvader): void {
-    if (u.kind === 'trike' && u.chargeReady) {
-      u.chargeReady = false;
-      const dx = target.x - u.x;
-      const dy = target.y - u.y;
-      const dist = Math.hypot(dx, dy);
-      if (dist >= 1) {
-        target.knockbackVx += (dx / dist) * 95;
-        target.knockbackVy += (dy / dist) * 95;
-      }
-    }
+  /** Kingshot-style Pop-on-Contact impact scaled by soldier tier (Raptor / Trike / Alpha Rex). */
+  private popSoldierOnContact(u: PackUnit, primary: SwarmInvader): void {
+    if (!u.alive) return;
+    u.alive = false;
+
+    const cx = (u.x + primary.x) * 0.5;
+    const cy = (u.y + primary.y) * 0.5;
+    this.audio.playSoldierPop(u.kind);
 
     if (u.kind === 'rex') {
-      // Brawler Rex 55px shockwave cracks Rock Beetle armor
-      this.spawnRing(target.x, target.y, 14, 55, '#FACC15', 0.24);
-      this.audio.playSlam(true);
-      for (let i = 0; i < this.invaders.length; i++) {
+      // Lv.3 Alpha Rex: 140 DMG + 65px armor-cracking mega-stomp AOE + micro screen-shake.
+      this.shakeTimer = Math.max(this.shakeTimer, 0.14);
+      this.spawnPopStar(cx, cy, 48, '#FFFFFF', '#EF4444', 10, 0.26);
+      this.spawnRing(cx, cy, 24, 68, '#FACC15', 0.26);
+      this.spawnDustPuffs(cx, cy, 10, '#FED7AA');
+      this.spawnFloatingText(cx, cy - 20, 'BOOM!', '#EF4444', 1.15);
+
+      // Snapshot length so Magma Golem split blobs spawned mid-loop aren't hit this frame.
+      const invCount = this.invaders.length;
+      for (let i = 0; i < invCount; i++) {
         const inv = this.invaders[i];
         if (!inv.alive || inv.flying) continue;
-        const d = Math.hypot(inv.x - target.x, inv.y - target.y);
-        if (d <= 55 + inv.radius) {
+        const dx = inv.x - cx;
+        const dy = inv.y - cy;
+        const d = Math.hypot(dx, dy);
+        if (d <= u.splashRadius + inv.radius) {
+          const nx = d >= 1 ? dx / d : 0;
+          const ny = d >= 1 ? dy / d : -1;
+          inv.knockbackVx += nx * u.knockback;
+          inv.knockbackVy += ny * u.knockback;
+          this.damageInvader(inv, u.damage, true);
+        }
+      }
+    } else if (u.kind === 'trike') {
+      // Lv.2 Armored Trike: 85 DMG + 42px knockback shockwave pop.
+      this.spawnPopStar(cx, cy, 34, '#38BDF8', '#FACC15', 8, 0.21);
+      this.spawnRing(cx, cy, 18, 46, '#38BDF8', 0.22);
+      this.spawnDustPuffs(cx, cy, 6, '#FEF3C7');
+      this.spawnFloatingText(cx, cy - 16, 'POW!', '#38BDF8', 0.95);
+
+      // Snapshot length so Magma Golem split blobs spawned mid-loop aren't hit this frame.
+      const invCount = this.invaders.length;
+      for (let i = 0; i < invCount; i++) {
+        const inv = this.invaders[i];
+        if (!inv.alive || inv.flying) continue;
+        const dx = inv.x - cx;
+        const dy = inv.y - cy;
+        const d = Math.hypot(dx, dy);
+        if (d <= u.splashRadius + inv.radius) {
+          const nx = d >= 1 ? dx / d : 0;
+          const ny = d >= 1 ? dy / d : -1;
+          inv.knockbackVx += nx * u.knockback;
+          inv.knockbackVy += ny * u.knockback;
           this.damageInvader(inv, u.damage, true);
         }
       }
     } else {
-      this.damageInvader(target, u.damage, false);
+      // Basic Nest Soldier / Lv.1 Raptor: single-target pop (40/50/60 DMG).
+      this.spawnPopStar(cx, cy, 22, '#FEF08A', '#F97316', 6, 0.16);
+      this.spawnRing(cx, cy, 14, 28, '#FFFFFF', 0.17);
+      this.spawnDustPuffs(cx, cy, 4, '#FEF3C7');
+
+      const dx = primary.x - u.x;
+      const dy = primary.y - u.y;
+      const d = Math.hypot(dx, dy);
+      if (d >= 1) {
+        primary.knockbackVx += (dx / d) * u.knockback;
+        primary.knockbackVy += (dy / d) * u.knockback;
+      }
+      this.damageInvader(primary, u.damage, false);
     }
   }
 
@@ -774,6 +875,10 @@ export class PackRushEngine {
 
       if (inv.attackCooldown > 0) inv.attackCooldown = Math.max(0, inv.attackCooldown - dt);
       if (inv.hitFlashTimer > 0) inv.hitFlashTimer = Math.max(0, inv.hitFlashTimer - dt);
+      if (inv.slowTimer > 0) {
+        inv.slowTimer = Math.max(0, inv.slowTimer - dt);
+        if (inv.slowTimer === 0) inv.slowFactor = 1;
+      }
       inv.wobblePhase += dt * 4.5;
 
       // Apply decaying knockback velocity
@@ -814,12 +919,13 @@ export class PackRushEngine {
         }
       }
 
+      const effSpeed = inv.moveSpeed * (inv.slowTimer > 0 ? inv.slowFactor : 1);
       const dx = goalX - inv.x;
       const dy = goalY - inv.y;
       const dist = Math.hypot(dx, dy);
       if (dist >= 1) {
-        inv.vx = (dx / dist) * inv.moveSpeed;
-        inv.vy = (dy / dist) * inv.moveSpeed;
+        inv.vx = (dx / dist) * effSpeed;
+        inv.vy = (dy / dist) * effSpeed;
         inv.x += inv.vx * dt;
         inv.y += inv.vy * dt;
       }
@@ -854,49 +960,26 @@ export class PackRushEngine {
         }
         // Rock Beetles actively steer toward nearby Barricades within 150px
         if (inv.id === 'rock_beetle' && dist < 150 && dist >= 1) {
-          inv.x += (dx / dist) * inv.moveSpeed * dt;
-          inv.y += (dy / dist) * inv.moveSpeed * dt;
+          const effSpeed = inv.moveSpeed * (inv.slowTimer > 0 ? inv.slowFactor : 1);
+          inv.x += (dx / dist) * effSpeed * dt;
+          inv.y += (dy / dist) * effSpeed * dt;
           return true;
         }
       }
     }
 
-    // 2. Melee clash with nearby Pack Dinos (Ash Bats ignore ground dinos; Ember Imps slip past outside 50px)
+    // 2. Pop-on-contact check if a rushing Pack Soldier is already touching this ground invader
     if (!inv.flying) {
-      const meleeAggro = inv.id === 'ember_imp' ? 50 : 120;
-      let nearestPack: PackUnit | null = null;
-      let bestDist = meleeAggro;
       for (let i = 0; i < this.packUnits.length; i++) {
         const u = this.packUnits[i];
-        if (!u.alive) continue;
-        const d = Math.hypot(u.x - inv.x, u.y - inv.y);
-        if (d < bestDist) {
-          bestDist = d;
-          nearestPack = u;
+        if (!u.alive || u.recalling) continue;
+        const reach = inv.radius + u.radius + 6;
+        const dx = u.x - inv.x;
+        const dy = u.y - inv.y;
+        if (dx * dx + dy * dy <= reach * reach) {
+          this.popSoldierOnContact(u, inv);
+          return !inv.alive;
         }
-      }
-      if (nearestPack) {
-        const reach = inv.radius + nearestPack.radius + 8;
-        if (bestDist <= reach) {
-          if (inv.attackCooldown <= 0) {
-            inv.attackCooldown = 1 / inv.attackRate;
-            nearestPack.hp -= inv.damage;
-            nearestPack.hitFlashTimer = 0.08;
-            if (nearestPack.hp <= 0) {
-              nearestPack.alive = false;
-              this.spawnBurst(nearestPack.x, nearestPack.y, '#FACC15', 6);
-              queueCaveRespawn(this.pads, nearestPack.cavePadId);
-            }
-          }
-          return true;
-        }
-        const dx = nearestPack.x - inv.x;
-        const dy = nearestPack.y - inv.y;
-        if (bestDist >= 1) {
-          inv.x += (dx / bestDist) * inv.moveSpeed * dt;
-          inv.y += (dy / bestDist) * inv.moveSpeed * dt;
-        }
-        return true;
       }
 
       // Check Alpha Hero melee contact
@@ -1276,6 +1359,8 @@ export class PackRushEngine {
       const inv = this.invaders[i];
       if (!inv.alive || inv.flying) continue;
       if (Math.hypot(inv.x - x, inv.y - y) <= radius + inv.radius) {
+        inv.slowTimer = Math.max(inv.slowTimer, STEGO_SLOW_DURATION);
+        inv.slowFactor = Math.min(inv.slowFactor, STEGO_SLOW_FACTOR);
         this.damageInvader(inv, damage, true);
       }
     }
@@ -1375,6 +1460,54 @@ export class PackRushEngine {
       }
       pt.x += pt.vx * dt;
       pt.y += pt.vy * dt;
+    }
+  }
+
+  private spawnPopStar(
+    x: number,
+    y: number,
+    radius: number,
+    fillColor: string,
+    strokeColor: string,
+    points: number,
+    duration: number,
+  ): void {
+    const pt = this.particles.acquire();
+    if (!pt) return;
+    pt.kind = 'star';
+    pt.x = x;
+    pt.y = y;
+    pt.vx = 0;
+    pt.vy = 0;
+    pt.radius = radius;
+    pt.maxRadius = radius;
+    pt.color = fillColor;
+    pt.strokeColor = strokeColor;
+    pt.points = points;
+    pt.alpha = 1;
+    pt.life = duration;
+    pt.maxLife = duration;
+  }
+
+  private spawnDustPuffs(x: number, y: number, count: number, color: string): void {
+    for (let i = 0; i < count; i++) {
+      const pt = this.particles.acquire();
+      if (!pt) break;
+      const ang = (i / Math.max(1, count)) * Math.PI * 2 + (Math.random() - 0.5) * 0.4;
+      const spd = 45 + Math.random() * 85;
+      pt.kind = 'dust';
+      pt.x = x;
+      pt.y = y;
+      pt.vx = Math.cos(ang) * spd;
+      pt.vy = Math.sin(ang) * spd;
+      pt.radius = 4 + Math.random() * 4;
+      pt.maxRadius = pt.radius;
+      pt.color = color;
+      pt.strokeColor = undefined;
+      pt.points = undefined;
+      pt.alpha = 0.85;
+      pt.life = 0.24 + Math.random() * 0.12;
+      pt.maxLife = pt.life;
     }
   }
 
@@ -1510,6 +1643,3 @@ export class PackRushEngine {
   }
 }
 
-function ralledLabel(count: number): string {
-  return String(count);
-}

@@ -201,6 +201,8 @@ export function createSwarmInvader(
     coinDrop: tpl.coinDrop,
     knockbackVx: 0,
     knockbackVy: 0,
+    slowTimer: 0,
+    slowFactor: 1,
     hitFlashTimer: 0,
     wobblePhase: Math.random() * Math.PI * 2,
     splitMask: 0,

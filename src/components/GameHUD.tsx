@@ -4,6 +4,7 @@ import { PortraitCanvas } from './PortraitCanvas';
 interface GameHUDProps {
   hud: HudSnapshot;
   onToggleSpeed: () => void;
+  onOpenGuide: () => void;
   onToggleMute: () => void;
   onTogglePause: () => void;
   onCallWaveEarly: () => void;
@@ -17,6 +18,7 @@ const SHOWER_MAX = 60;
 export function GameHUD({
   hud,
   onToggleSpeed,
+  onOpenGuide,
   onToggleMute,
   onTogglePause,
   onCallWaveEarly,
@@ -115,6 +117,15 @@ export function GameHUD({
             aria-label={`Game speed ${hud.speed}x`}
           >
             <span className="speed-label tabular-num">{hud.speed}x</span>
+          </button>
+
+          <button
+            type="button"
+            className="wood-btn icon-btn guide-q-btn"
+            onClick={onOpenGuide}
+            aria-label="Open Dino Guide"
+          >
+            <span className="btn-emoji">?</span>
           </button>
 
           <button

@@ -124,6 +124,10 @@ export interface PackUnit {
   leapTimer: number;
   hitFlashTimer: number;
   walkPhase: number;
+  splashRadius: number;
+  knockback: number;
+  ignoreArmor: boolean;
+  recalling: boolean;
   alive: boolean;
 }
 
@@ -149,6 +153,8 @@ export interface SwarmInvader {
   coinDrop: number;
   knockbackVx: number;
   knockbackVy: number;
+  slowTimer: number;
+  slowFactor: number;
   hitFlashTimer: number;
   wobblePhase: number;
   splitMask: number;
@@ -176,6 +182,9 @@ export interface BuildPadState {
   fireCooldown2: number;
   popTimer: number;
   hitFlashTimer: number;
+  spawnTimer: number;
+  spawnInterval: number;
+  spawnFlashTimer: number;
   respawnTimers: number[];
 }
 
@@ -236,6 +245,8 @@ export interface PackParticle {
   radius: number;
   maxRadius: number;
   color: string;
+  strokeColor?: string;
+  points?: number;
   alpha: number;
   life: number;
   maxLife: number;

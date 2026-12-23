@@ -1,23 +1,26 @@
 import { describe, expect, it } from 'vitest';
 import {
-  getDesiredCaveSquadSize,
+  countAlivePackUnits,
+  getCaveSpawnInterval,
   getNestPad,
-  findMissingCaveSlot,
+  getNestSpawnInterval,
   getRemainingPadCost,
-  queueCaveRespawn,
   runWaveClearRebuildAndPayday,
-  syncCaveSquad,
-  updateCaveRespawns,
+  spawnRushingSoldier,
+  spawnSpawnerBurst,
+  updateContinuousSpawners,
 } from '../src/game/packRush/buildPads';
 import {
-  CAVE_RESPAWN_TIME,
   DINO_DASH_COOLDOWN,
   FIXED_DT,
   HERO_MAGNET_SUNNY,
   HERO_MAGNET_VOLCANO,
+  MAX_ACTIVE_PACK_UNITS,
   PAYDAY_MAGNET_DURATION,
   RALLY_COOLDOWN,
-  RALLY_MAX_UNITS,
+  RALLY_DURATION,
+  STEGO_SLOW_DURATION,
+  STEGO_SLOW_FACTOR,
   WORLD_H,
   WORLD_W,
 } from '../src/game/packRush/constants';
@@ -31,25 +34,26 @@ import { PACK_RUSH_VALLEYS } from '../src/game/packRush/maps';
 import { PackRushEngine } from '../src/game/packRush/packRushEngine';
 import { recordPackRushResult, sanitizeSaveData } from '../src/game/storage';
 
-describe('Dino Pack Rush v3 — Spatial Hash, Flock & Barricade Leap', () => {
-  it('separates 85+ invaders and 20 pack dinos cleanly with zero NaNs or out-of-bounds leaks', () => {
+describe('Dino Pack Rush v3.1 — Spatial Hash, Flock & Barricade Leap', () => {
+  it('separates 85+ invaders and 20+ rushing pack dinos cleanly with zero NaNs or out-of-bounds leaks', () => {
     const engine = new PackRushEngine();
     engine.startValley('clover_valley', 'volcano');
 
-    // Spawn 85 ground & flying invaders clustered tightly near center-north
     for (let i = 0; i < 85; i++) {
       const id = i % 7 === 0 ? 'ash_bat' : 'tar_blob';
       engine.spawnInvader(id, i % 2, 700 + (i % 5) * 2, 340 + Math.floor(i / 5) * 2);
     }
 
-    // Build both caves to spawn pack dinos and cluster them near the brawl
     const caves = engine.pads.filter((p) => p.kind === 'cave');
+    let uid = 200;
     for (const c of caves) {
       c.status = 'BUILT';
       c.level = 3;
-      syncCaveSquad(c, engine.packUnits, 'sunny', () => Math.floor(Math.random() * 100000), true);
+      for (let b = 0; b < 4; b++) {
+        spawnSpawnerBurst(c, engine.packUnits, 'sunny', () => uid++, 0);
+      }
     }
-    expect(engine.packUnits.length).toBeGreaterThanOrEqual(12);
+    expect(engine.packUnits.length).toBeGreaterThanOrEqual(20);
 
     const grid = new SpatialHashGrid();
     for (let step = 0; step < 30; step++) {
@@ -70,7 +74,7 @@ describe('Dino Pack Rush v3 — Spatial Hash, Flock & Barricade Leap', () => {
     }
   });
 
-  it('triggers friendly Barricade leap arc without blocking friendly Pack Dinos', () => {
+  it('triggers friendly Barricade leap arc without blocking Hero or rushing soldiers', () => {
     const engine = new PackRushEngine();
     engine.startValley('clover_valley', 'sunny');
     const bar = engine.pads.find((p) => p.kind === 'barricade')!;
@@ -82,10 +86,17 @@ describe('Dino Pack Rush v3 — Spatial Hash, Flock & Barricade Leap', () => {
     engine.hero.leapTimer = 0;
     checkFriendlyBarricadeLeap(engine.hero, engine.pads);
     expect(engine.hero.leapTimer).toBeGreaterThan(0);
+
+    const nest = getNestPad(engine.pads);
+    const soldier = spawnRushingSoldier(nest, 'raptor', 40, engine.packUnits, () => 999)!;
+    soldier.x = bar.x;
+    soldier.y = bar.y;
+    checkFriendlyBarricadeLeap(soldier, engine.pads);
+    expect(soldier.leapTimer).toBeGreaterThan(0);
   });
 });
 
-describe('Dino Pack Rush v3 — Step-to-Build, Nest Gating & Caves', () => {
+describe('Dino Pack Rush v3.1 — Step-to-Build, Nest Gating & Continuous Spawners', () => {
   it('drains 12 coins/sec, banks partial paidCoins on leave, and pops building on completion', () => {
     const engine = new PackRushEngine();
     engine.startValley('clover_valley', 'volcano');
@@ -95,7 +106,6 @@ describe('Dino Pack Rush v3 — Step-to-Build, Nest Gating & Caves', () => {
     expect(pteroPad.status).toBe('EMPTY');
     expect(getRemainingPadCost(pteroPad)).toBe(15);
 
-    // Stand on pad for 0.5s -> ~6 coins drained (12 coins/sec)
     engine.hero.x = pteroPad.x;
     engine.hero.y = pteroPad.y;
     for (let i = 0; i < 30; i++) engine.step(FIXED_DT);
@@ -103,13 +113,11 @@ describe('Dino Pack Rush v3 — Step-to-Build, Nest Gating & Caves', () => {
     expect(pteroPad.paidCoins).toBeLessThanOrEqual(7);
     expect(pteroPad.status).toBe('EMPTY');
 
-    // Walk away -> banked coins persist
     const banked = pteroPad.paidCoins;
     engine.hero.x = pteroPad.x + 200;
     engine.step(FIXED_DT);
     expect(pteroPad.paidCoins).toBe(banked);
 
-    // Return and finish draining -> pops to Lv.1 BUILT (popTimer prevents instant Lv.2 overspend)
     engine.hero.x = pteroPad.x;
     for (let i = 0; i < 55; i++) engine.step(FIXED_DT);
     expect(pteroPad.status).toBe('BUILT');
@@ -128,7 +136,6 @@ describe('Dino Pack Rush v3 — Step-to-Build, Nest Gating & Caves', () => {
     expect(lv3Pad.status).toBe('LOCKED');
     expect(engine.hero.radius).toBe(24);
 
-    // Upgrade Nest to Lv.2 (40 Amber)
     engine.amber = 150;
     engine.hero.x = nest.x;
     engine.hero.y = nest.y;
@@ -138,68 +145,220 @@ describe('Dino Pack Rush v3 — Step-to-Build, Nest Gating & Caves', () => {
     expect(lv3Pad.status).toBe('LOCKED');
     expect(engine.hero.radius).toBe(27);
 
-    // Upgrade Nest to Lv.3 (70 Amber)
     for (let i = 0; i < 400; i++) engine.step(FIXED_DT);
     expect(nest.level).toBe(3);
     expect(lv3Pad.status).toBe('EMPTY');
     expect(engine.hero.radius).toBe(30);
   });
 
-  it('handles Cave squad sizes (+1 in Sunny Stampede), 5s mid-wave respawn, and free wave-clear auto-rebuild', () => {
-    expect(getDesiredCaveSquadSize(1, 'volcano')).toBe(4);
-    expect(getDesiredCaveSquadSize(1, 'sunny')).toBe(5);
-    expect(getDesiredCaveSquadSize(2, 'volcano')).toBe(5);
-    expect(getDesiredCaveSquadSize(3, 'volcano')).toBe(5);
+  it('continuously spawns Basic Dino Soldiers from Main Nest at Lv.1/Lv.2/Lv.3 cadences even with 0 Caves built', () => {
+    expect(getNestSpawnInterval(1, 'volcano')).toBe(1.8);
+    expect(getNestSpawnInterval(1, 'sunny')).toBe(1.4);
+    expect(getNestSpawnInterval(2, 'volcano')).toBe(1.35);
+    expect(getNestSpawnInterval(2, 'sunny')).toBe(1.05);
+    expect(getNestSpawnInterval(3, 'volcano')).toBe(1.0);
+    expect(getNestSpawnInterval(3, 'sunny')).toBe(0.8);
 
     const engine = new PackRushEngine();
-    engine.startValley('clover_valley', 'sunny');
+    engine.startValley('clover_valley', 'volcano');
+    const nest = getNestPad(engine.pads);
+    expect(engine.pads.filter((p) => p.kind === 'cave' && p.status === 'BUILT').length).toBe(0);
+
+    // Does NOT spawn during PREP
+    let uid = 100;
+    updateContinuousSpawners(engine.pads, engine.packUnits, 'volcano', 'PREP', 2.5, () => uid++);
+    expect(engine.packUnits.length).toBe(0);
+
+    // Lv.1 Nest during SIEGE: 1 soldier (40 DMG) after 1.8s
+    updateContinuousSpawners(engine.pads, engine.packUnits, 'volcano', 'SIEGE', 1.81, () => uid++);
+    expect(engine.packUnits.length).toBe(1);
+    expect(engine.packUnits[0].damage).toBe(40);
+
+    // Lv.2 Nest during SIEGE: 2 soldiers (50 DMG) after 1.35s
+    engine.packUnits = [];
+    nest.level = 2;
+    nest.spawnTimer = 0;
+    updateContinuousSpawners(engine.pads, engine.packUnits, 'volcano', 'SIEGE', 1.36, () => uid++);
+    expect(engine.packUnits.length).toBe(2);
+    expect(engine.packUnits.every((u) => u.damage === 50)).toBe(true);
+
+    // Lv.3 Nest during SIEGE: 3 soldiers (60 DMG) after 1.0s
+    engine.packUnits = [];
+    nest.level = 3;
+    nest.spawnTimer = 0;
+    updateContinuousSpawners(engine.pads, engine.packUnits, 'volcano', 'SIEGE', 1.01, () => uid++);
+    expect(engine.packUnits.length).toBe(3);
+    expect(engine.packUnits.every((u) => u.damage === 60)).toBe(true);
+  });
+
+  it('accelerates Cave spawn cadence across Lv.1 -> Lv.2 -> Lv.3, enforces 48-unit pool cap, and recalls on wave clear', () => {
+    expect(getCaveSpawnInterval(1, 'volcano')).toBe(2.6);
+    expect(getCaveSpawnInterval(1, 'sunny')).toBe(2.1);
+    expect(getCaveSpawnInterval(2, 'volcano')).toBe(2.0);
+    expect(getCaveSpawnInterval(2, 'sunny')).toBe(1.6);
+    expect(getCaveSpawnInterval(3, 'volcano')).toBe(1.55);
+    expect(getCaveSpawnInterval(3, 'sunny')).toBe(1.25);
+
+    const engine = new PackRushEngine();
+    engine.startValley('clover_valley', 'volcano');
     const cave = engine.pads.find((p) => p.kind === 'cave')!;
     const bar = engine.pads.find((p) => p.kind === 'barricade')!;
     const berry = engine.pads.find((p) => p.kind === 'berry_patch')!;
+    let uid = 500;
 
+    // Lv.1 Raptor Den -> 2 Raptors
     cave.status = 'BUILT';
     cave.level = 1;
-    let uid = 500;
-    syncCaveSquad(cave, engine.packUnits, 'sunny', () => uid++, true);
-    expect(engine.packUnits.length).toBe(5);
+    spawnSpawnerBurst(cave, engine.packUnits, 'volcano', () => uid++, 0);
+    expect(engine.packUnits.map((u) => u.kind)).toEqual(['raptor', 'raptor']);
 
-    // Knock out one dino -> 5s timer queued -> respawns after 5s
-    engine.packUnits[0].alive = false;
-    engine.packUnits.splice(0, 1);
-    queueCaveRespawn(engine.pads, cave.id);
-    expect(cave.respawnTimers.length).toBe(1);
-    updateCaveRespawns(engine.pads, engine.packUnits, 'sunny', CAVE_RESPAWN_TIME + 0.1, () => uid++);
-    expect(cave.respawnTimers.length).toBe(0);
-    expect(engine.packUnits.length).toBe(5);
+    // Lv.2 Triceratops Cave -> 1 Trike + 2 Raptors
+    engine.packUnits = [];
+    cave.level = 2;
+    spawnSpawnerBurst(cave, engine.packUnits, 'volcano', () => uid++, 0);
+    expect(engine.packUnits.map((u) => u.kind)).toEqual(['trike', 'raptor', 'raptor']);
 
-    // Smash barricade & build berry patch -> wave clear rebuilds barricade for free and pays berry coins
+    // Lv.3 Alpha Rex Lair -> 1 Rex + 2 Raptors
+    engine.packUnits = [];
+    cave.level = 3;
+    spawnSpawnerBurst(cave, engine.packUnits, 'volcano', () => uid++, 0);
+    expect(engine.packUnits.map((u) => u.kind)).toEqual(['rex', 'raptor', 'raptor']);
+
+    // Strict 48-unit active pool cap
+    for (let i = 0; i < 30; i++) {
+      spawnSpawnerBurst(cave, engine.packUnits, 'volcano', () => uid++, 0);
+    }
+    expect(countAlivePackUnits(engine.packUnits)).toBe(MAX_ACTIVE_PACK_UNITS);
+
+    // Wave-clear auto-rebuilds destroyed barricade, pays berry bonus, and marks soldiers recalling
     bar.status = 'DESTROYED';
     bar.level = 1;
     bar.maxHp = 220;
     bar.hp = 0;
     berry.status = 'BUILT';
     berry.level = 1;
-    engine.packUnits[0].hp = 10;
 
     let berryBonus = 0;
-    runWaveClearRebuildAndPayday(engine.pads, engine.packUnits, 'sunny', () => uid++, (_p, bonus) => {
+    runWaveClearRebuildAndPayday(engine.pads, engine.packUnits, (_p, bonus) => {
       berryBonus += bonus;
     });
     expect(bar.status).toBe('BUILT');
     expect(bar.hp).toBe(220);
-    expect(engine.packUnits[0].hp).toBe(engine.packUnits[0].maxHp);
     expect(berryBonus).toBe(8);
+    expect(engine.packUnits.every((u) => u.recalling)).toBe(true);
+
+    // Stepping simulation recalls soldiers cleanly back into Cave/Nest
+    for (let i = 0; i < 120; i++) engine.step(FIXED_DT);
+    expect(countAlivePackUnits(engine.packUnits)).toBe(0);
   });
 });
 
-describe('Dino Pack Rush v3 — Siege Director, Enhancements & Rescue', () => {
+describe('Dino Pack Rush v3.1 — Pop-on-Contact Combat, Stego Slow & Rally Bonus Burst', () => {
+  it('1-for-1 pops Tar Blob & Ember Imp with Basic Nest Soldier / Raptor on contact', () => {
+    const engine = new PackRushEngine();
+    engine.startValley('clover_valley', 'volcano');
+    const nest = getNestPad(engine.pads);
+
+    const blob = engine.spawnInvader('tar_blob', 0, 500, 400)!;
+    const soldier = spawnRushingSoldier(nest, 'raptor', 40, engine.packUnits, () => 701)!;
+    soldier.x = blob.x + 8;
+    soldier.y = blob.y;
+
+    engine.step(FIXED_DT);
+    expect(blob.alive).toBe(false);
+    expect(soldier.alive).toBe(false);
+
+    const imp = engine.spawnInvader('ember_imp', 0, 540, 400)!;
+    const soldier2 = spawnRushingSoldier(nest, 'raptor', 40, engine.packUnits, () => 702)!;
+    soldier2.x = imp.x + 6;
+    soldier2.y = imp.y;
+
+    engine.step(FIXED_DT);
+    expect(imp.alive).toBe(false);
+    expect(soldier2.alive).toBe(false);
+  });
+
+  it('pops Lv.2 Armored Trike with 85 DMG + 42px knockback shockwave and Lv.3 Alpha Rex with 140 DMG + 65px AOE + shake', () => {
+    const engine = new PackRushEngine();
+    engine.startValley('clover_valley', 'volcano');
+    const nest = getNestPad(engine.pads);
+
+    // Lv.2 Trike cracks Rock Beetle armor (110 -> 25 HP) and splashes nearby Tar Blob (35 -> dead)
+    const beetle = engine.spawnInvader('rock_beetle', 0, 600, 400)!;
+    const nearbyBlob = engine.spawnInvader('tar_blob', 0, 630, 400)!;
+    const trike = spawnRushingSoldier(nest, 'trike', null, engine.packUnits, () => 801)!;
+    trike.x = beetle.x - 10;
+    trike.y = beetle.y;
+
+    engine.step(FIXED_DT);
+    expect(trike.alive).toBe(false);
+    expect(nearbyBlob.alive).toBe(false);
+    expect(beetle.hp).toBe(110 - 85);
+    expect(Math.hypot(beetle.knockbackVx, beetle.knockbackVy)).toBeGreaterThan(0);
+
+    // Lv.3 Alpha Rex mega-stomp deals 140 armor-ignoring DMG across 65px and triggers micro screen-shake
+    const beetle2 = engine.spawnInvader('rock_beetle', 0, 800, 400)!;
+    const boss = engine.spawnInvader('magma_golem', 0, 845, 400)!;
+    const bossHpBefore = boss.hp;
+    const rex = spawnRushingSoldier(nest, 'rex', null, engine.packUnits, () => 802)!;
+    rex.x = beetle2.x - 12;
+    rex.y = beetle2.y;
+
+    engine.step(FIXED_DT);
+    expect(rex.alive).toBe(false);
+    expect(beetle2.alive).toBe(false);
+    expect(boss.hp).toBe(bossHpBefore - 140);
+    expect(engine.shakeTimer).toBeGreaterThan(0);
+  });
+
+  it('applies 20% slow for 1.2s when Stego Rock-Slinger boulder splash hits ground invaders', () => {
+    const engine = new PackRushEngine();
+    engine.startValley('clover_valley', 'volcano');
+    const stego = engine.pads.find((p) => p.kind === 'stego_slinger')!;
+    stego.status = 'BUILT';
+    stego.level = 1;
+    stego.fireCooldown = 0;
+
+    const beetle = engine.spawnInvader('rock_beetle', 0, stego.x + 80, stego.y)!;
+    expect(beetle.slowTimer).toBe(0);
+    expect(beetle.slowFactor).toBe(1);
+
+    // Step ~1s so Stego fires and boulder arcs & detonates on beetle
+    for (let i = 0; i < 65; i++) {
+      engine.step(FIXED_DT);
+      if (beetle.slowTimer > 0) break;
+    }
+
+    expect(beetle.slowTimer).toBeGreaterThan(0);
+    expect(beetle.slowTimer).toBeLessThanOrEqual(STEGO_SLOW_DURATION);
+    expect(beetle.slowFactor).toBe(STEGO_SLOW_FACTOR);
+  });
+
+  it('triggers Bonus Stampede Burst from Nest + every built Cave on Rally Whistle and steers soldiers for 5s', () => {
+    const engine = new PackRushEngine();
+    engine.startValley('clover_valley', 'volcano');
+    const cave = engine.pads.find((p) => p.kind === 'cave')!;
+    cave.status = 'BUILT';
+    cave.level = 2; // 1 Trike + 2 Raptors
+
+    // Main Nest Lv.1 (1 Raptor) + Cave Lv.2 (1 Trike + 2 Raptors) = 4 instant bonus soldiers
+    const steered = engine.activateRallyWhistle();
+    expect(steered).toBe(4);
+    expect(engine.packUnits.length).toBe(4);
+    expect(engine.hero.rallyCooldown).toBe(RALLY_COOLDOWN);
+    expect(engine.packUnits.every((u) => u.rallyFollowTimer === RALLY_DURATION)).toBe(true);
+    // Cannot fire again while on 8s cooldown
+    expect(engine.activateRallyWhistle()).toBe(0);
+  });
+});
+
+describe('Dino Pack Rush v3.1 — Siege Director, Enhancements, Rescue & Storage', () => {
   it('transitions PREP -> SIEGE -> PAYDAY -> PREP, vacuums coins on Battle Horn, and doubles magnet during Payday', () => {
     const engine = new PackRushEngine();
     engine.startValley('clover_valley', 'volcano');
     expect(engine.director.phase).toBe('PREP');
     expect(engine.director.getNextWaveLaneIds(engine.valley)).toEqual([0]);
 
-    // Drop stray coins far from hero -> Battle Horn vacuums them all
     engine.spawnCoinShower(200, 200, 6);
     expect(engine.triggerBattleHorn()).toBe(true);
     expect(engine.director.phase).toBe('SIEGE');
@@ -207,7 +366,6 @@ describe('Dino Pack Rush v3 — Siege Director, Enhancements & Rescue', () => {
     expect(activeCoins.length).toBeGreaterThan(0);
     expect(activeCoins.every((c) => c.vacuuming)).toBe(true);
 
-    // Clear all spawns and invaders -> transitions to PAYDAY with 4s 2x magnet
     for (const q of engine.director.spawnQueues) q.spawned = q.group.count;
     engine.invaders = [];
     engine.step(FIXED_DT);
@@ -216,13 +374,12 @@ describe('Dino Pack Rush v3 — Siege Director, Enhancements & Rescue', () => {
     expect(getHeroMagnetRadius(engine.hero, 'volcano')).toBe(HERO_MAGNET_VOLCANO * 2);
     expect(getHeroMagnetRadius(engine.hero, 'sunny')).toBe(HERO_MAGNET_SUNNY * 2);
 
-    // After 4s Payday ends -> returns cleanly to PREP for Wave 2
     for (let i = 0; i < 250; i++) engine.step(FIXED_DT);
     expect(engine.director.phase).toBe('PREP');
     expect(engine.director.waveIndex).toBe(1);
   });
 
-  it('activates Dino Dash (5s CD + knockback + damage) and Rally Whistle (8s CD, max 6 units)', () => {
+  it('activates Dino Dash (5s CD + knockback + damage)', () => {
     const engine = new PackRushEngine();
     engine.startValley('clover_valley', 'volcano');
     const inv = engine.spawnInvader('tar_blob', 0, engine.hero.x + 40, engine.hero.y)!;
@@ -232,24 +389,7 @@ describe('Dino Pack Rush v3 — Siege Director, Enhancements & Rescue', () => {
     expect(engine.hero.dashCooldown).toBe(DINO_DASH_COOLDOWN);
     expect(inv.hp).toBeLessThan(hpBefore);
     expect(Math.hypot(inv.knockbackVx, inv.knockbackVy)).toBeGreaterThan(0);
-    // Cannot dash again while on cooldown
     expect(engine.activateDinoDash()).toBe(false);
-
-    // Spawn 8 pack dinos near hero -> Rally Whistle rallies at most 6
-    const cave = engine.pads.find((p) => p.kind === 'cave')!;
-    cave.status = 'BUILT';
-    cave.level = 3;
-    let uid = 900;
-    syncCaveSquad(cave, engine.packUnits, 'sunny', () => uid++, true);
-    syncCaveSquad(cave, engine.packUnits, 'sunny', () => uid++, false);
-    for (const u of engine.packUnits) {
-      u.x = engine.hero.x + 30;
-      u.y = engine.hero.y + 10;
-    }
-    const rallied = engine.activateRallyWhistle();
-    expect(rallied).toBeLessThanOrEqual(RALLY_MAX_UNITS);
-    expect(rallied).toBeGreaterThan(0);
-    expect(engine.hero.rallyCooldown).toBe(RALLY_COOLDOWN);
   });
 
   it('splits Magma Golem boss at 75%/50%/25% HP and triggers Sunny Stampede Mama T-Rex rescue without crashing', () => {
@@ -258,11 +398,9 @@ describe('Dino Pack Rush v3 — Siege Director, Enhancements & Rescue', () => {
     const boss = engine.spawnInvader('magma_golem', 0, 700, 500)!;
     const countBefore = engine.invaders.length;
 
-    // Drop boss below 75% HP -> spawns 3 Tar Blobs
     engine.damageInvader(boss, Math.ceil(boss.maxHp * 0.3), true);
     expect(engine.invaders.length).toBe(countBefore + 3);
 
-    // Trigger Nest fatal damage in Sunny Stampede with multiple active invaders -> Mama T-Rex Rescue clears board safely
     const nest = getNestPad(engine.pads);
     nest.hp = 5;
     for (const inv of engine.invaders) {
@@ -299,7 +437,6 @@ describe('Dino Pack Rush v3 — Siege Director, Enhancements & Rescue', () => {
     });
     expect(migrated.packRushSunnyCleared).toEqual([]);
 
-    // Malformed v3 fields are sanitized cleanly
     const dirty = sanitizeSaveData({
       ...legacyV2,
       packRushStars: { clover_valley: 99, twin_bridge_basin: -4, bogus_valley: 3 },
@@ -309,7 +446,6 @@ describe('Dino Pack Rush v3 — Siege Director, Enhancements & Rescue', () => {
     expect(dirty.packRushStars.twin_bridge_basin).toBe(0);
     expect(dirty.packRushSunnyCleared).toEqual(['crater_fortress']);
 
-    // recordPackRushResult keeps best stars and appends sunny clears without mutating Classic fields
     const afterWin = recordPackRushResult(migrated, 'clover_valley', 'volcano', 2);
     const afterLowerWin = recordPackRushResult(afterWin, 'clover_valley', 'volcano', 1);
     expect(afterLowerWin.packRushStars.clover_valley).toBe(2);
@@ -322,75 +458,10 @@ describe('Dino Pack Rush v3 — Siege Director, Enhancements & Rescue', () => {
     expect(PACK_RUSH_VALLEYS.clover_valley.waves.length).toBe(8);
     expect(PACK_RUSH_VALLEYS.twin_bridge_basin.waves.length).toBe(10);
     expect(PACK_RUSH_VALLEYS.crater_fortress.waves.length).toBe(12);
-    // Crater Fortress Wave 12 finale includes Twin Magma Golems
     const finale = PACK_RUSH_VALLEYS.crater_fortress.waves[11];
     const bossCount = finale.groups
       .filter((g) => g.invaderId === 'magma_golem')
       .reduce((sum, g) => sum + g.count, 0);
     expect(bossCount).toBe(2);
-  });
-});
-
-describe('Dino Pack Rush v3 — Cave respawn restores the missing squad role', () => {
-  const kinds = (engine: PackRushEngine, caveId: string) =>
-    engine.packUnits.filter((u) => u.cavePadId === caveId && u.alive).map((u) => u.kind).sort();
-
-  function setupCave(level: 2 | 3) {
-    const engine = new PackRushEngine();
-    engine.startValley('clover_valley', 'volcano');
-    engine.packUnits = [];
-    const cave = engine.pads.find((p) => p.kind === 'cave')!;
-    cave.status = 'BUILT';
-    cave.level = level;
-    let uid = 1000;
-    syncCaveSquad(cave, engine.packUnits, 'volcano', () => uid++, true);
-    return { engine, cave, nextUid: () => uid++ };
-  }
-
-  function killKind(engine: PackRushEngine, caveId: string, kind: string, count: number) {
-    let killed = 0;
-    for (let i = engine.packUnits.length - 1; i >= 0 && killed < count; i--) {
-      const u = engine.packUnits[i];
-      if (u.cavePadId === caveId && u.kind === kind) {
-        engine.packUnits.splice(i, 1);
-        killed++;
-      }
-    }
-    expect(killed).toBe(count);
-  }
-
-  it('restores a fallen Lv.3 Brawler Rex (not an extra Raptor) via 5s respawn and wave-clear rebuild', () => {
-    // Mid-wave 5s respawn
-    const a = setupCave(3);
-    expect(kinds(a.engine, a.cave.id)).toEqual(['raptor', 'raptor', 'raptor', 'raptor', 'rex']);
-    killKind(a.engine, a.cave.id, 'rex', 1);
-    queueCaveRespawn(a.engine.pads, a.cave.id);
-    updateCaveRespawns(a.engine.pads, a.engine.packUnits, 'volcano', CAVE_RESPAWN_TIME + 0.1, a.nextUid);
-    expect(kinds(a.engine, a.cave.id)).toEqual(['raptor', 'raptor', 'raptor', 'raptor', 'rex']);
-
-    // Wave-clear rebuild
-    const b = setupCave(3);
-    killKind(b.engine, b.cave.id, 'rex', 1);
-    queueCaveRespawn(b.engine.pads, b.cave.id);
-    runWaveClearRebuildAndPayday(b.engine.pads, b.engine.packUnits, 'volcano', b.nextUid, () => undefined);
-    expect(kinds(b.engine, b.cave.id)).toEqual(['raptor', 'raptor', 'raptor', 'raptor', 'rex']);
-    expect(b.cave.respawnTimers.length).toBe(0);
-  });
-
-  it('restores fallen Lv.2 Trikes while Raptors survive (mid-wave and wave-clear)', () => {
-    const a = setupCave(2);
-    expect(kinds(a.engine, a.cave.id)).toEqual(['raptor', 'raptor', 'trike', 'trike', 'trike']);
-    killKind(a.engine, a.cave.id, 'trike', 2);
-    expect(findMissingCaveSlot(a.cave, a.engine.packUnits, 'volcano')).toBeLessThan(3);
-    queueCaveRespawn(a.engine.pads, a.cave.id);
-    queueCaveRespawn(a.engine.pads, a.cave.id);
-    updateCaveRespawns(a.engine.pads, a.engine.packUnits, 'volcano', CAVE_RESPAWN_TIME + 0.1, a.nextUid);
-    updateCaveRespawns(a.engine.pads, a.engine.packUnits, 'volcano', CAVE_RESPAWN_TIME + 0.1, a.nextUid);
-    expect(kinds(a.engine, a.cave.id)).toEqual(['raptor', 'raptor', 'trike', 'trike', 'trike']);
-
-    const b = setupCave(2);
-    killKind(b.engine, b.cave.id, 'trike', 2);
-    runWaveClearRebuildAndPayday(b.engine.pads, b.engine.packUnits, 'volcano', b.nextUid, () => undefined);
-    expect(kinds(b.engine, b.cave.id)).toEqual(['raptor', 'raptor', 'trike', 'trike', 'trike']);
   });
 });

@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { BuildWheel } from './components/BuildWheel';
+import { DinoGuideModal, type GuideTab } from './components/DinoGuideModal';
 import { EndModal } from './components/EndModal';
 import { GameHUD } from './components/GameHUD';
 import { MapSelect } from './components/MapSelect';
@@ -56,6 +57,9 @@ export function App() {
   const [prMode, setPrMode] = useState<GameMode>('sunny');
   const [lastPillar, setLastPillar] = useState<GamePillar>('classic');
   const [trophyOpen, setTrophyOpen] = useState(false);
+  const [guideOpen, setGuideOpen] = useState(false);
+  const [guideTab, setGuideTab] = useState<GuideTab>('classic');
+  const guidePausedRef = useRef<'classic' | 'pack_rush' | null>(null);
   const [isPortraitPhone, setIsPortraitPhone] = useState<boolean>(checkPortraitPhone);
 
   const syncSaveFromSim = useCallback(() => {
@@ -244,6 +248,38 @@ export function App() {
     sim.audio.playDinoVoice(towerId);
   }, []);
 
+  const handleOpenGuide = useCallback((tab: GuideTab) => {
+    const sim = simRef.current!;
+    const pack = packRef.current!;
+    sim.audio.unlock();
+    guidePausedRef.current = null;
+
+    if (prScreen === 'PLAYING') {
+      if (pack.gamePhase === 'PLAYING') {
+        pack.togglePause();
+        guidePausedRef.current = 'pack_rush';
+      }
+    } else if (sim.phase === 'PLAYING') {
+      sim.togglePause();
+      guidePausedRef.current = 'classic';
+    }
+
+    setGuideTab(tab);
+    setGuideOpen(true);
+  }, [prScreen]);
+
+  const handleCloseGuide = useCallback(() => {
+    const sim = simRef.current!;
+    const pack = packRef.current!;
+    setGuideOpen(false);
+    if (guidePausedRef.current === 'classic' && sim.phase === 'PAUSED') {
+      sim.togglePause();
+    } else if (guidePausedRef.current === 'pack_rush' && pack.gamePhase === 'PAUSED') {
+      pack.togglePause();
+    }
+    guidePausedRef.current = null;
+  }, []);
+
   const showClassicCanvas =
     prScreen === 'NONE' &&
     (hud.phase === 'PLAYING' ||
@@ -302,6 +338,7 @@ export function App() {
           onUnlockAudio={handleUnlockAudio}
           onSelectMode={handleSelectMode}
           onOpenTrophyCave={() => setTrophyOpen(true)}
+          onOpenGuide={(pillar) => handleOpenGuide(pillar)}
           onToggleMute={handleToggleMute}
         />
       )}
@@ -335,6 +372,7 @@ export function App() {
       {showClassicCanvas && (
         <GameHUD
           hud={hud}
+          onOpenGuide={() => handleOpenGuide('classic')}
           onToggleSpeed={() => simRef.current?.toggleSpeed()}
           onToggleMute={handleToggleMute}
           onTogglePause={() => simRef.current?.togglePause()}
@@ -358,6 +396,7 @@ export function App() {
       )}
 
       {showClassicCanvas &&
+        !guideOpen &&
         (hud.phase === 'PAUSED' || hud.phase === 'VICTORY' || hud.phase === 'DEFEAT') && (
           <EndModal
             hud={hud}
@@ -374,6 +413,7 @@ export function App() {
       {showPackRushCanvas && (
         <PackRushHUD
           hud={prHud}
+          onOpenGuide={() => handleOpenGuide('pack_rush')}
           onToggleSpeed={() => packRef.current?.toggleSpeed()}
           onToggleMute={handleToggleMute}
           onTogglePause={() => packRef.current?.togglePause()}
@@ -383,13 +423,21 @@ export function App() {
         />
       )}
 
-      {showPackRushCanvas && prHud.gamePhase !== 'PLAYING' && (
+      {showPackRushCanvas && !guideOpen && prHud.gamePhase !== 'PLAYING' && (
         <PackRushEndModal
           hud={prHud}
           onResume={() => packRef.current?.togglePause()}
           onRestart={() => packRef.current?.startValley(prHud.valleyId, prHud.mode)}
           onNextValley={(nextId) => packRef.current?.startValley(nextId, prHud.mode)}
           onValleySelect={() => setPrScreen('VALLEY_SELECT')}
+        />
+      )}
+
+      {guideOpen && (
+        <DinoGuideModal
+          initialTab={guideTab}
+          equippedHat={save.equippedHat}
+          onClose={handleCloseGuide}
         />
       )}
 
