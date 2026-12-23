@@ -2,13 +2,16 @@ import { SoundEngine } from './audio';
 import { ENEMIES } from './data/enemies';
 import { MAPS } from './data/maps';
 import { TOWERS, getNextLevelStats } from './data/towers';
+import { generateEndlessWave, type EndlessWaveSpec } from './endlessWaves';
 import { bakePath, samplePath } from './path';
 import { ObjectPool } from './pool';
+import { generateProceduralMap, getLocalDateKey } from './proceduralMap';
 import { CanvasRenderer } from './renderer';
-import { computeUnlockedHats, loadSaveData, persistSaveData } from './storage';
+import { computeUnlockedHats, loadSaveData, persistSaveData, recordEndlessWave } from './storage';
 import type {
   AmberGemEntity,
   BakedPath,
+  CampaignMapId,
   EnemyEntity,
   EnemyId,
   FloatingTextEntity,
@@ -18,6 +21,7 @@ import type {
   HudSnapshot,
   MapDef,
   MapId,
+  MapTheme,
   ParticleEntity,
   ProjectileEntity,
   PuddleEntity,
@@ -39,11 +43,15 @@ const PAD_HIT_RADIUS = 46;
 const WAVE_PREP_COUNTDOWN = 12;
 const EARLY_CALL_BONUS = 15;
 const HIGH_GROUND_RANGE_MULT = 1.25;
+export const MAX_ACTIVE_ENEMIES = 65;
 
 interface ScheduledSpawn {
   enemyId: EnemyId;
   pathIndex: number;
   spawnTime: number;
+  hpMultiplier: number;
+  speedMultiplier: number;
+  rewardMultiplier: number;
 }
 
 export type HudListener = (snapshot: HudSnapshot) => void;
@@ -125,6 +133,12 @@ export class GameSimulation {
   eggCheerTimer = 0;
   eggLossPulse = 0;
   amberBounce = 0;
+
+  isEndless = false;
+  isDailyExpedition = false;
+  expeditionSeed: number | null = null;
+  beatBestWave = false;
+  private initialBestEndlessWave = 0;
 
   starsEarned = 0;
   newlyUnlockedHats: HatId[] = [];
@@ -288,12 +302,8 @@ export class GameSimulation {
     return steps;
   }
 
-  startMap(mapId: MapId, mode: GameMode): void {
-    this.mapId = mapId;
-    this.mode = mode;
-    this.map = MAPS[mapId];
+  private resetRunState(mode: GameMode): void {
     this.bakedPaths = this.map.paths.map((pts) => bakePath(pts, 4));
-
     this.phase = 'PLAYING';
     this.maxEggs = mode === 'sunny' ? 10 : 5;
     this.eggs = this.maxEggs;
@@ -337,9 +347,72 @@ export class GameSimulation {
     this.floatingTexts.clear();
     this.puddles.clear();
     this.amberGems.clear();
+  }
 
+  private getCurrentSavedBestWave(mode: GameMode, isDaily: boolean): number {
+    if (isDaily) {
+      const todayKey = getLocalDateKey();
+      return this.save.dailyBestWave.date === todayKey ? this.save.dailyBestWave[mode] : 0;
+    }
+    return this.save.bestEndlessWave[mode];
+  }
+
+  startMap(mapId: CampaignMapId, mode: GameMode): void {
+    this.mapId = mapId;
+    this.mode = mode;
+    this.map = MAPS[mapId];
+    this.isEndless = false;
+    this.isDailyExpedition = false;
+    this.expeditionSeed = null;
+    this.beatBestWave = false;
+    this.initialBestEndlessWave = 0;
+    this.resetRunState(mode);
     this.emitHud(true);
   }
+
+  startEndless(mode: GameMode, seed: number, isDaily: boolean, themeOverride?: MapTheme): void {
+    const normalizedSeed = (seed >>> 0) || 1;
+    this.mapId = 'endless';
+    this.mode = mode;
+    this.map = generateProceduralMap(normalizedSeed, themeOverride);
+    this.isEndless = true;
+    this.isDailyExpedition = isDaily;
+    this.expeditionSeed = normalizedSeed;
+    this.initialBestEndlessWave = this.getCurrentSavedBestWave(mode, isDaily);
+    this.beatBestWave = false;
+    this.resetRunState(mode);
+    this.emitHud(true);
+  }
+
+  /** Seamlessly continues a victorious campaign defense into Endless mode. */
+  continueIntoEndless(): void {
+    if (this.phase !== 'VICTORY' && this.phase !== 'PLAYING') return;
+    this.isEndless = true;
+    this.isDailyExpedition = false;
+    this.expeditionSeed = null;
+    this.initialBestEndlessWave = this.getCurrentSavedBestWave(this.mode, false);
+    this.beatBestWave = false;
+    this.phase = 'PLAYING';
+    this.waveState = 'PREP';
+    this.nextWaveCountdown = WAVE_PREP_COUNTDOWN;
+    this.selectedPadId = null;
+    this.emitHud(true);
+  }
+
+  getWaveSpec(index: number): EndlessWaveSpec {
+    if (!this.isEndless && index < this.map.waves.length) {
+      return {
+        waveNumber: index + 1,
+        wave: this.map.waves[index],
+        hpMultiplier: 1,
+        speedMultiplier: 1,
+        rewardMultiplier: 1,
+      };
+    }
+    return generateEndlessWave(index + 1, this.bakedPaths.length, this.expeditionSeed ?? 1337);
+  }
+
+
 
   setPhase(phase: GamePhase): void {
     this.phase = phase;
@@ -665,8 +738,19 @@ export class GameSimulation {
       }
 
       while (this.spawnQueue.length > 0 && this.spawnQueue[0].spawnTime <= this.waveElapsed) {
+        if (this.enemies.length >= MAX_ACTIVE_ENEMIES) {
+          this.spawnQueue[0].spawnTime = this.waveElapsed + 0.25;
+          break;
+        }
         const next = this.spawnQueue.shift()!;
-        this.spawnEnemy(next.enemyId, next.pathIndex, 0);
+        this.spawnEnemy(
+          next.enemyId,
+          next.pathIndex,
+          0,
+          next.hpMultiplier,
+          next.speedMultiplier,
+          next.rewardMultiplier,
+        );
       }
 
       if (this.spawnQueue.length === 0 && this.enemies.length === 0) {
@@ -676,21 +760,24 @@ export class GameSimulation {
   }
 
   beginWave(): void {
-    const waveDef = this.map.waves[this.waveIndex];
-    if (!waveDef) return;
+    if (!this.isEndless && this.waveIndex >= this.map.waves.length) return;
+    const spec = this.getWaveSpec(this.waveIndex);
 
     this.waveState = 'ACTIVE';
     this.waveElapsed = 0;
     this.nextWaveCountdown = 0;
     this.spawnQueue = [];
 
-    for (const group of waveDef.groups) {
+    for (const group of spec.wave.groups) {
       const pathIdx = group.pathIndex ?? 0;
       for (let i = 0; i < group.count; i++) {
         this.spawnQueue.push({
           enemyId: group.enemyId,
           pathIndex: Math.min(pathIdx, this.bakedPaths.length - 1),
           spawnTime: group.delay + i * group.interval,
+          hpMultiplier: spec.hpMultiplier,
+          speedMultiplier: spec.speedMultiplier,
+          rewardMultiplier: spec.rewardMultiplier,
         });
       }
     }
@@ -707,7 +794,28 @@ export class GameSimulation {
       }
     }
 
+    const clearedWave = this.waveIndex + 1;
     this.waveIndex++;
+
+    if (this.isEndless) {
+      const todayKey = getLocalDateKey();
+      const updated = recordEndlessWave(
+        this.save,
+        this.mode,
+        clearedWave,
+        this.isDailyExpedition,
+        todayKey,
+      );
+      this.save = persistSaveData(updated);
+      if (clearedWave > this.initialBestEndlessWave) {
+        this.beatBestWave = true;
+      }
+      this.waveState = 'PREP';
+      this.nextWaveCountdown = WAVE_PREP_COUNTDOWN;
+      this.emitHud(true);
+      return;
+    }
+
     if (this.waveIndex >= this.map.waves.length) {
       this.handleVictory();
       return;
@@ -733,13 +841,15 @@ export class GameSimulation {
       sunnyCleared: [...this.save.sunnyCleared],
     };
 
-    if (this.mode === 'volcano') {
-      this.starsEarned = computeVolcanoStars(this.eggs, this.maxEggs);
-      nextSave.stars[this.mapId] = Math.max(nextSave.stars[this.mapId] ?? 0, this.starsEarned);
-    } else {
-      this.starsEarned = 0;
-      if (!nextSave.sunnyCleared.includes(this.mapId)) {
-        nextSave.sunnyCleared.push(this.mapId);
+    if (this.mapId !== 'endless') {
+      if (this.mode === 'volcano') {
+        this.starsEarned = computeVolcanoStars(this.eggs, this.maxEggs);
+        nextSave.stars[this.mapId] = Math.max(nextSave.stars[this.mapId] ?? 0, this.starsEarned);
+      } else {
+        this.starsEarned = 0;
+        if (!nextSave.sunnyCleared.includes(this.mapId)) {
+          nextSave.sunnyCleared.push(this.mapId);
+        }
       }
     }
 
@@ -751,11 +861,20 @@ export class GameSimulation {
     this.emitHud(true);
   }
 
-  spawnEnemy(enemyId: EnemyId, pathIndex: number, startDistance: number): EnemyEntity {
+  spawnEnemy(
+    enemyId: EnemyId,
+    pathIndex: number,
+    startDistance: number,
+    hpMultiplier = 1,
+    speedMultiplier = 1,
+    rewardMultiplier = 1,
+  ): EnemyEntity {
     const def = ENEMIES[enemyId];
     const bp = this.bakedPaths[Math.min(pathIndex, this.bakedPaths.length - 1)];
     const clampedDist = Math.max(0, Math.min(bp.totalLength, startDistance));
     const pt = samplePath(bp, clampedDist);
+    const scaledHp = Math.max(1, Math.round(def.baseHp * hpMultiplier));
+    const scaledReward = Math.max(1, Math.round(def.amberReward * rewardMultiplier));
 
     const enemy: EnemyEntity = {
       uid: this.nextUid++,
@@ -766,15 +885,15 @@ export class GameSimulation {
       x: pt.x,
       y: pt.y,
       angle: pt.angle,
-      hp: def.baseHp,
-      maxHp: def.baseHp,
+      hp: scaledHp,
+      maxHp: scaledHp,
       incomingDamage: 0,
-      speed: def.speed * (this.mode === 'sunny' ? 0.8 : 1.0),
+      speed: def.speed * (this.mode === 'sunny' ? 0.8 : 1.0) * speedMultiplier,
       radius: def.radius,
       armor: def.armor,
       flying: def.flying,
       boss: def.boss,
-      amberReward: def.amberReward,
+      amberReward: scaledReward,
       eggCost: def.eggCost,
       slowFactor: 0,
       slowTimer: 0,
@@ -1429,7 +1548,8 @@ export class GameSimulation {
   }
 
   getHudSnapshot(): HudSnapshot {
-    const waveDef = this.map.waves[this.waveIndex];
+    const hasWave = this.isEndless || this.waveIndex < this.map.waves.length;
+    const waveDef = hasWave ? this.getWaveSpec(this.waveIndex).wave : undefined;
     const preview: EnemyId[] = waveDef
       ? Array.from(new Set(waveDef.groups.map((g) => g.enemyId)))
       : [];
@@ -1438,8 +1558,15 @@ export class GameSimulation {
       this.waveState === 'ACTIVE' &&
       (this.enemies.some((e) => e.flying) || this.spawnQueue.some((s) => s.enemyId === 'ash_bat'));
 
-    const boss = this.enemies.find((e) => e.alive && e.boss);
-    const bossBar = boss ? { hp: Math.ceil(boss.hp), maxHp: boss.maxHp } : null;
+    let bossHp = 0;
+    let bossMaxHp = 0;
+    for (const e of this.enemies) {
+      if (e.alive && e.boss) {
+        bossHp += Math.max(0, e.hp);
+        bossMaxHp += e.maxHp;
+      }
+    }
+    const bossBar = bossMaxHp > 0 ? { hp: Math.ceil(bossHp), maxHp: bossMaxHp } : null;
 
     let selectedPad: SelectedPadInfo | null = null;
     if (this.selectedPadId) {
@@ -1481,7 +1608,7 @@ export class GameSimulation {
       visible:
         this.phase === 'PLAYING' &&
         this.waveState === 'PREP' &&
-        this.waveIndex < this.map.waves.length,
+        (this.isEndless || this.waveIndex < this.map.waves.length),
       screenX: Math.round(caveScreen.x),
       screenY: Math.round(caveScreen.y),
       countdown: Math.ceil(Math.max(0, this.nextWaveCountdown)),
@@ -1514,6 +1641,11 @@ export class GameSimulation {
       rescueBannerTimer: Math.round(this.rescueBannerTimer * 10) / 10,
       eggLossPulse: this.eggLossPulse > 0 ? 1 : 0,
       amberBounce: this.amberBounce > 0 ? 1 : 0,
+      isEndless: this.isEndless,
+      isDailyExpedition: this.isDailyExpedition,
+      expeditionSeed: this.expeditionSeed,
+      bestEndlessWave: this.getCurrentSavedBestWave(this.mode, this.isDailyExpedition),
+      beatBestWave: this.beatBestWave,
       starsEarned: this.starsEarned,
       newlyUnlockedHats: this.newlyUnlockedHats,
       stats: { ...this.stats },
@@ -1545,6 +1677,9 @@ export class GameSimulation {
       snap.eggLossPulse,
       snap.amberBounce,
       this.save.equippedHat ?? '',
+      snap.isEndless ? 1 : 0,
+      snap.beatBestWave ? 1 : 0,
+      snap.bestEndlessWave,
     ].join('|');
 
     if (force || key !== this.lastHudKey) {

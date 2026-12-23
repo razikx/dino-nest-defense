@@ -7,8 +7,17 @@ import { RotateOverlay } from './components/RotateOverlay';
 import { TitleScreen } from './components/TitleScreen';
 import { TrophyCave } from './components/TrophyCave';
 import { observeResize } from './game/observeResize';
+import { createRandomSeed } from './game/proceduralMap';
 import { GameSimulation } from './game/simulation';
-import type { GameMode, HatId, HudSnapshot, MapId, SaveData, TowerId } from './game/types';
+import type {
+  CampaignMapId,
+  GameMode,
+  HatId,
+  HudSnapshot,
+  MapTheme,
+  SaveData,
+  TowerId,
+} from './game/types';
 
 function checkPortraitPhone(): boolean {
   if (typeof window === 'undefined') return false;
@@ -21,6 +30,7 @@ export function App() {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const simRef = useRef<GameSimulation | null>(null);
+  const lastEndlessThemeRef = useRef<MapTheme | undefined>(undefined);
 
   if (!simRef.current) {
     simRef.current = new GameSimulation();
@@ -93,10 +103,36 @@ export function App() {
     sim.setPhase('MAP_SELECT');
   }, []);
 
-  const handleSelectMap = useCallback((mapId: MapId) => {
+  const handleSelectMap = useCallback((mapId: CampaignMapId) => {
     const sim = simRef.current!;
     sim.audio.unlock();
+    lastEndlessThemeRef.current = undefined;
     sim.startMap(mapId, sim.mode);
+  }, []);
+
+  const handleStartEndless = useCallback(
+    (seed: number, isDaily: boolean, themeOverride?: MapTheme) => {
+      const sim = simRef.current!;
+      sim.audio.unlock();
+      lastEndlessThemeRef.current = themeOverride;
+      sim.startEndless(sim.mode, seed, isDaily, themeOverride);
+    },
+    [],
+  );
+
+  const handleRestart = useCallback(() => {
+    const sim = simRef.current!;
+    if (sim.mapId === 'endless' && sim.expeditionSeed !== null) {
+      sim.startEndless(sim.mode, sim.expeditionSeed, sim.isDailyExpedition, lastEndlessThemeRef.current);
+    } else if (sim.mapId !== 'endless') {
+      sim.startMap(sim.mapId, sim.mode);
+    }
+  }, []);
+
+  const handleNewEndlessMap = useCallback(() => {
+    const sim = simRef.current!;
+    lastEndlessThemeRef.current = undefined;
+    sim.startEndless(sim.mode, createRandomSeed(), false);
   }, []);
 
   const handleEquipHat = useCallback(
@@ -165,6 +201,7 @@ export function App() {
           save={save}
           onChangeMode={handleChangeMode}
           onSelectMap={handleSelectMap}
+          onStartEndless={handleStartEndless}
           onBack={() => simRef.current?.setPhase('TITLE')}
           onOpenTrophyCave={() => setTrophyOpen(true)}
         />
@@ -199,8 +236,10 @@ export function App() {
         <EndModal
           hud={hud}
           onResume={() => simRef.current?.togglePause()}
-          onRestart={() => simRef.current?.startMap(hud.mapId, hud.mode)}
+          onRestart={handleRestart}
           onNextMap={(nextId) => simRef.current?.startMap(nextId, hud.mode)}
+          onContinueEndless={() => simRef.current?.continueIntoEndless()}
+          onNewEndlessMap={handleNewEndlessMap}
           onMapSelect={() => simRef.current?.setPhase('MAP_SELECT')}
           onOpenTrophyCave={() => setTrophyOpen(true)}
         />

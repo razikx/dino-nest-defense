@@ -1,6 +1,8 @@
 export type GameMode = 'sunny' | 'volcano';
 export type GamePhase = 'TITLE' | 'MAP_SELECT' | 'PLAYING' | 'PAUSED' | 'VICTORY' | 'DEFEAT';
-export type MapId = 'jungle_river' | 'tar_pit_canyon' | 'volcano_peak';
+export type CampaignMapId = 'jungle_river' | 'tar_pit_canyon' | 'volcano_peak';
+export type MapId = CampaignMapId | 'endless';
+export type MapTheme = 'jungle' | 'canyon' | 'volcano' | 'ice_age' | 'dino_swamp';
 export type TowerId = 'raptor' | 'dilopho' | 'ankylo' | 'ptero' | 'stego' | 'brachio';
 export type EnemyId = 'tar_blob' | 'ember_imp' | 'rock_beetle' | 'pebble_swarm' | 'ash_bat' | 'magma_golem';
 export type HatId = 'party_hat' | 'pixel_shades' | 'viking_helmet' | 'pirate_bandana' | 'golden_crown';
@@ -60,7 +62,7 @@ export interface EnemyDef {
 export interface HatDef {
   id: HatId;
   name: string;
-  sunnyMapUnlock?: MapId;
+  sunnyMapUnlock?: CampaignMapId;
   starThreshold: number;
   unlockHint: string;
 }
@@ -88,7 +90,7 @@ export interface MapDef {
   id: MapId;
   name: string;
   subtitle: string;
-  theme: 'jungle' | 'canyon' | 'volcano';
+  theme: MapTheme;
   startingAmber: { sunny: number; volcano: number };
   paths: Vec2[][];
   pads: BuildPadDef[];
@@ -289,6 +291,11 @@ export interface HudSnapshot {
   rescueBannerTimer: number;
   eggLossPulse: number;
   amberBounce: number;
+  isEndless: boolean;
+  isDailyExpedition: boolean;
+  expeditionSeed: number | null;
+  bestEndlessWave: number;
+  beatBestWave: boolean;
   starsEarned: number;
   newlyUnlockedHats: HatId[];
   stats: {
@@ -301,9 +308,11 @@ export interface HudSnapshot {
 
 export interface SaveData {
   version: 1;
-  stars: Record<MapId, number>;
-  sunnyCleared: MapId[];
+  stars: Record<CampaignMapId, number>;
+  sunnyCleared: CampaignMapId[];
   unlockedHats: HatId[];
   equippedHat: HatId | null;
   muted: boolean;
+  bestEndlessWave: { sunny: number; volcano: number };
+  dailyBestWave: { date: string; sunny: number; volcano: number };
 }

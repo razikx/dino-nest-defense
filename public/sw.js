@@ -1,4 +1,4 @@
-const CACHE_NAME = 'dino-nest-defense-v2';
+const CACHE_NAME = 'dino-nest-defense-v3';
 const APP_SHELL = [
   './',
   './index.html',

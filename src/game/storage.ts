@@ -1,13 +1,19 @@
 import { HATS, HAT_ORDER } from './data/hats';
 import { MAP_ORDER } from './data/maps';
-import type { HatId, MapId, SaveData } from './types';
+import type { CampaignMapId, GameMode, HatId, SaveData } from './types';
 
 export const STORAGE_KEY = 'dino-nest-defense:v1:save';
 
 const VALID_MAP_IDS = new Set<string>(MAP_ORDER);
 const VALID_HAT_IDS = new Set<string>(HAT_ORDER);
+const DATE_KEY_RE = /^\d{4}-\d{2}-\d{2}$/;
 
 let memoryFallback: SaveData | null = null;
+
+function sanitizeWaveCount(val: unknown): number {
+  if (typeof val !== 'number' || !Number.isFinite(val)) return 0;
+  return Math.max(0, Math.floor(val));
+}
 
 export function createDefaultSave(): SaveData {
   return {
@@ -21,6 +27,8 @@ export function createDefaultSave(): SaveData {
     unlockedHats: [],
     equippedHat: null,
     muted: false,
+    bestEndlessWave: { sunny: 0, volcano: 0 },
+    dailyBestWave: { date: '', sunny: 0, volcano: 0 },
   };
 }
 
@@ -40,10 +48,10 @@ export function sanitizeSaveData(raw: unknown): SaveData {
   }
 
   if (Array.isArray(obj.sunnyCleared)) {
-    const seen = new Set<MapId>();
+    const seen = new Set<CampaignMapId>();
     for (const entry of obj.sunnyCleared) {
       if (typeof entry === 'string' && VALID_MAP_IDS.has(entry)) {
-        seen.add(entry as MapId);
+        seen.add(entry as CampaignMapId);
       }
     }
     base.sunnyCleared = Array.from(seen);
@@ -83,7 +91,53 @@ export function sanitizeSaveData(raw: unknown): SaveData {
     base.muted = obj.muted;
   }
 
+  if (obj.bestEndlessWave && typeof obj.bestEndlessWave === 'object') {
+    const bew = obj.bestEndlessWave as Record<string, unknown>;
+    base.bestEndlessWave = {
+      sunny: sanitizeWaveCount(bew.sunny),
+      volcano: sanitizeWaveCount(bew.volcano),
+    };
+  }
+
+  if (obj.dailyBestWave && typeof obj.dailyBestWave === 'object') {
+    const dbw = obj.dailyBestWave as Record<string, unknown>;
+    const date = typeof dbw.date === 'string' && DATE_KEY_RE.test(dbw.date) ? dbw.date : '';
+    base.dailyBestWave = {
+      date,
+      sunny: date ? sanitizeWaveCount(dbw.sunny) : 0,
+      volcano: date ? sanitizeWaveCount(dbw.volcano) : 0,
+    };
+  }
+
   return base;
+}
+
+export function recordEndlessWave(
+  save: SaveData,
+  mode: GameMode,
+  waveCleared: number,
+  isDaily: boolean,
+  todayKey: string,
+): SaveData {
+  const cleared = sanitizeWaveCount(waveCleared);
+  const bestEndlessWave = {
+    ...save.bestEndlessWave,
+    [mode]: Math.max(save.bestEndlessWave[mode], cleared),
+  };
+
+  let dailyBestWave = { ...save.dailyBestWave };
+  if (isDaily && DATE_KEY_RE.test(todayKey)) {
+    if (dailyBestWave.date !== todayKey) {
+      dailyBestWave = { date: todayKey, sunny: 0, volcano: 0 };
+    }
+    dailyBestWave[mode] = Math.max(dailyBestWave[mode], cleared);
+  }
+
+  return sanitizeSaveData({
+    ...save,
+    bestEndlessWave,
+    dailyBestWave,
+  });
 }
 
 export function getTotalStars(save: SaveData): number {

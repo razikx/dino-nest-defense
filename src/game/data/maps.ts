@@ -1,8 +1,8 @@
-import type { MapDef, MapId } from '../types';
+import type { CampaignMapId, MapDef } from '../types';
 
-export const MAP_ORDER: MapId[] = ['jungle_river', 'tar_pit_canyon', 'volcano_peak'];
+export const MAP_ORDER: CampaignMapId[] = ['jungle_river', 'tar_pit_canyon', 'volcano_peak'];
 
-export const MAPS: Record<MapId, MapDef> = {
+export const MAPS: Record<CampaignMapId, MapDef> = {
   jungle_river: {
     id: 'jungle_river',
     name: 'Jungle River',

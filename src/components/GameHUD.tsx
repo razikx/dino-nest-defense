@@ -23,7 +23,7 @@ export function GameHUD({
   onMegaRoar,
   onBerryShower,
 }: GameHUDProps) {
-  const waveNumber = Math.min(hud.totalWaves, hud.waveIndex + 1);
+  const waveNumber = hud.isEndless ? hud.waveIndex + 1 : Math.min(hud.totalWaves, hud.waveIndex + 1);
   const roarReady = hud.roarCooldown <= 0;
   const showerReady = hud.showerCooldown <= 0;
   const roarRatio = Math.min(1, hud.roarCooldown / ROAR_MAX);
@@ -38,6 +38,15 @@ export function GameHUD({
   const bossPct = hud.bossBar
     ? Math.max(0, Math.min(100, (hud.bossBar.hp / hud.bossBar.maxHp) * 100))
     : 0;
+
+  const isNextBossWave = hud.isEndless && hud.waveBanner.waveNumber % 5 === 0;
+  const bannerClasses = [
+    'wave-banner-btn',
+    hud.waveBanner.hasAir ? 'has-air' : '',
+    isNextBossWave ? 'is-boss' : '',
+  ]
+    .filter(Boolean)
+    .join(' ');
 
   return (
     <div className="hud-layer" aria-live="polite">
@@ -56,15 +65,32 @@ export function GameHUD({
         </div>
 
         <div className="hud-center-stack">
-          <div className="wave-pill">
-            <span className="tabular-num">
-              Wave {waveNumber} / {hud.totalWaves}
-            </span>
-            <div className="wave-mini-icons">
-              {hud.nextWavePreview.slice(0, 3).map((eid) => (
-                <PortraitCanvas key={eid} kind="critter" id={eid} size={22} />
-              ))}
+          <div className="hud-wave-row">
+            <div className={hud.isEndless ? 'wave-pill endless' : 'wave-pill'}>
+              <span className="tabular-num">
+                {hud.isEndless ? (
+                  <>
+                    Wave {waveNumber} <span className="infinity-sym">∞</span>
+                  </>
+                ) : (
+                  <>
+                    Wave {waveNumber} / {hud.totalWaves}
+                  </>
+                )}
+              </span>
+              <div className="wave-mini-icons">
+                {hud.nextWavePreview.slice(0, 3).map((eid) => (
+                  <PortraitCanvas key={eid} kind="critter" id={eid} size={22} />
+                ))}
+              </div>
             </div>
+
+            {hud.isEndless && hud.beatBestWave && (
+              <div className="record-badge" key={waveNumber}>
+                🏆 <span className="record-full">NEW BEST!</span>
+                <span className="record-short">BEST</span>
+              </div>
+            )}
           </div>
 
           {hud.bossBar && (
@@ -120,7 +146,7 @@ export function GameHUD({
       {hud.waveBanner.visible && (
         <button
           type="button"
-          className={hud.waveBanner.hasAir ? 'wave-banner-btn has-air' : 'wave-banner-btn'}
+          className={bannerClasses}
           style={{ left: bannerX, top: bannerY }}
           onClick={onCallWaveEarly}
           aria-label="Start wave early for +15 Amber"

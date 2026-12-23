@@ -1,9 +1,9 @@
 import { describe, expect, it } from 'vitest';
-import {
-  FIXED_DT,
+import {FIXED_DT,
   GameSimulation,
   computeExpectedDamage,
   computeVolcanoStars,
+  MAX_ACTIVE_ENEMIES,
 } from '../src/game/simulation';
 
 describe('Fixed-timestep 1x/2x loop & economy', () => {
@@ -185,5 +185,66 @@ describe('Sunny Valley rescue vs Volcano Siege 3-star scoring & powers', () => {
     expect(sim.activateBerryShower()).toBe(true);
     expect(sim.amberGems.items.filter((g) => g.active).length).toBe(6);
     expect(sim.showerCooldown).toBe(60);
+  });
+
+  it('continues from campaign Victory into Endless preserving towers, amber, and eggs', () => {
+    const sim = new GameSimulation();
+    sim.startMap('jungle_river', 'volcano');
+    const padId = sim.map.pads[0].id;
+    expect(sim.placeTower(padId, 'raptor')).toBe(true);
+    const amberBefore = sim.amber;
+    const eggsBefore = sim.eggs;
+
+    // Complete final campaign wave (wave 8) -> VICTORY
+    sim.waveIndex = sim.map.waves.length - 1;
+    sim.beginWave();
+    sim.spawnQueue = [];
+    sim.enemies = [];
+    sim.stepSimulation(1 / 60);
+    expect(sim.phase).toBe('VICTORY');
+
+    // Continue into Endless -> Wave 9 ∞ with board intact
+    sim.continueIntoEndless();
+    expect(sim.phase).toBe('PLAYING');
+    expect(sim.isEndless).toBe(true);
+    expect(sim.waveIndex).toBe(sim.map.waves.length);
+    expect(sim.towers.length).toBe(1);
+    expect(sim.amber).toBe(amberBefore);
+    expect(sim.eggs).toBe(eggsBefore);
+
+    const hud = sim.getHudSnapshot();
+    expect(hud.isEndless).toBe(true);
+    expect(hud.waveBanner.visible).toBe(true);
+    expect(hud.waveBanner.waveNumber).toBe(sim.map.waves.length + 1);
+  });
+
+  it('starts procedural Endless runs, caps simultaneous spawns, and aggregates multi-boss HP', () => {
+    const sim = new GameSimulation();
+    sim.startEndless('volcano', 123456, false, 'ice_age');
+    expect(sim.mapId).toBe('endless');
+    expect(sim.map.theme).toBe('ice_age');
+    expect(sim.isEndless).toBe(true);
+
+    // Multi-boss aggregation on HUD
+    const b1 = sim.spawnEnemy('magma_golem', 0, 0, 2, 1, 1);
+    const b2 = sim.spawnEnemy('magma_golem', 0, 10, 2, 1, 1);
+    b1.hp = 100;
+    const snap = sim.getHudSnapshot();
+    expect(snap.bossBar).not.toBeNull();
+    expect(snap.bossBar!.hp).toBe(100 + b2.maxHp);
+    expect(snap.bossBar!.maxHp).toBe(b1.maxHp + b2.maxHp);
+
+    // MAX_ACTIVE_ENEMIES spawn deferral
+    sim.waveState = 'ACTIVE';
+    while (sim.enemies.length < MAX_ACTIVE_ENEMIES) {
+      sim.spawnEnemy('tar_blob', 0, 0);
+    }
+    sim.spawnQueue = [
+      { enemyId: 'tar_blob', pathIndex: 0, spawnTime: 0, hpMultiplier: 1, speedMultiplier: 1, rewardMultiplier: 1 },
+    ];
+    sim.waveElapsed = 1;
+    sim.stepSimulation(1 / 60);
+    expect(sim.spawnQueue.length).toBe(1);
+    expect(sim.spawnQueue[0].spawnTime).toBeGreaterThan(sim.waveElapsed);
   });
 });

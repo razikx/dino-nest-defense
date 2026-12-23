@@ -4,6 +4,7 @@ import {
   createDefaultSave,
   loadSaveData,
   persistSaveData,
+  recordEndlessWave,
   sanitizeSaveData,
 } from '../src/game/storage';
 
@@ -61,5 +62,55 @@ describe('Storage sanitization and fail-safe persistence', () => {
 
     const loaded = loadSaveData();
     expect(loaded.stars.jungle_river).toBe(3);
+  });
+
+  it('migrates legacy v1 save payloads without losing stars, clears, hats, or mute', () => {
+    const legacyV1 = {
+      version: 1,
+      stars: { jungle_river: 3, tar_pit_canyon: 2, volcano_peak: 1 },
+      sunnyCleared: ['jungle_river'],
+      unlockedHats: ['party_hat', 'pixel_shades', 'viking_helmet'],
+      equippedHat: 'viking_helmet',
+      muted: true,
+    };
+
+    const migrated = sanitizeSaveData(legacyV1);
+    expect(migrated.stars).toEqual({ jungle_river: 3, tar_pit_canyon: 2, volcano_peak: 1 });
+    expect(migrated.sunnyCleared).toEqual(['jungle_river']);
+    expect(migrated.equippedHat).toBe('viking_helmet');
+    expect(migrated.muted).toBe(true);
+    expect(migrated.bestEndlessWave).toEqual({ sunny: 0, volcano: 0 });
+    expect(migrated.dailyBestWave).toEqual({ date: '', sunny: 0, volcano: 0 });
+  });
+
+  it('tracks bestEndlessWave and rolls over dailyBestWave cleanly on a new date', () => {
+    let save = createDefaultSave();
+    save = recordEndlessWave(save, 'volcano', 12, true, '2026-12-23');
+    expect(save.bestEndlessWave.volcano).toBe(12);
+    expect(save.dailyBestWave).toEqual({ date: '2026-12-23', sunny: 0, volcano: 12 });
+
+    // Lower wave does not overwrite best
+    save = recordEndlessWave(save, 'volcano', 8, true, '2026-12-23');
+    expect(save.bestEndlessWave.volcano).toBe(12);
+    expect(save.dailyBestWave.volcano).toBe(12);
+
+    // Same day in sunny mode keeps volcano daily best
+    save = recordEndlessWave(save, 'sunny', 16, true, '2026-12-23');
+    expect(save.bestEndlessWave).toEqual({ sunny: 16, volcano: 12 });
+    expect(save.dailyBestWave).toEqual({ date: '2026-12-23', sunny: 16, volcano: 12 });
+
+    // New calendar date resets dailyBestWave while keeping all-time bestEndlessWave
+    save = recordEndlessWave(save, 'volcano', 7, true, '2026-12-24');
+    expect(save.bestEndlessWave).toEqual({ sunny: 16, volcano: 12 });
+    expect(save.dailyBestWave).toEqual({ date: '2026-12-24', sunny: 0, volcano: 7 });
+  });
+
+  it('sanitizes corrupt endless wave fields safely', () => {
+    const clean = sanitizeSaveData({
+      bestEndlessWave: { sunny: -5, volcano: 14.9 },
+      dailyBestWave: { date: 'not-a-date', sunny: 99, volcano: Number.NaN },
+    });
+    expect(clean.bestEndlessWave).toEqual({ sunny: 0, volcano: 14 });
+    expect(clean.dailyBestWave).toEqual({ date: '', sunny: 0, volcano: 0 });
   });
 });

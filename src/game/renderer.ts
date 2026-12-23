@@ -115,7 +115,7 @@ export class CanvasRenderer {
     this.drawLandmarks(state.map, state.time);
     this.drawPadsAndRange(state);
     this.drawTowers(state);
-    this.drawNest(state.map.nestPos, state.eggs, state.maxEggs, state.eggMood, state.time);
+    this.drawNest(state.map.nestPos, state.eggs, state.maxEggs, state.eggMood, state.time, state.map.theme);
     this.drawEnemies(state.enemies);
     this.drawProjectiles(state.projectiles);
     this.drawParticles(state.particles);
@@ -135,6 +135,14 @@ export class CanvasRenderer {
       grad.addColorStop(0, '#F59E0B');
       grad.addColorStop(0.5, '#D97706');
       grad.addColorStop(1, '#B45309');
+    } else if (map.theme === 'ice_age') {
+      grad.addColorStop(0, '#DCEBFF');
+      grad.addColorStop(0.58, '#BFD9FA');
+      grad.addColorStop(1, '#93B8EA');
+    } else if (map.theme === 'dino_swamp') {
+      grad.addColorStop(0, '#4D7C0F');
+      grad.addColorStop(0.58, '#3F6212');
+      grad.addColorStop(1, '#2D4A0A');
     } else {
       grad.addColorStop(0, '#475569');
       grad.addColorStop(0.5, '#334155');
@@ -145,7 +153,8 @@ export class CanvasRenderer {
 
     // Theme-specific environment accents across bleed & safe playfield
     if (map.theme === 'jungle') {
-      // Sparkling diagonal river cutting across Jungle River
+      // Sparkling diagonal river cutting across Jungle River (campaign only; procedural trails vary)
+      if (map.id !== 'endless') {
       ctx.save();
       ctx.beginPath();
       ctx.moveTo(640, -150);
@@ -171,6 +180,7 @@ export class CanvasRenderer {
         ctx.stroke();
       }
       ctx.restore();
+      }
 
       // Bleed jungle foliage canopy clusters
       const trees: Vec2[] = [
@@ -202,7 +212,8 @@ export class CanvasRenderer {
       ctx.ellipse(1040, 770, 320, 100, 0, 0, Math.PI * 2);
       ctx.fill();
 
-      // 3 bubbling glossy tar pools
+      // 3 bubbling glossy tar pools (campaign only; procedural pads could sit on them)
+      if (map.id !== 'endless') {
       const pools: Array<{ x: number; y: number; rx: number; ry: number }> = [
         { x: 325, y: 365, rx: 46, ry: 28 },
         { x: 830, y: 545, rx: 56, ry: 30 },
@@ -225,6 +236,211 @@ export class CanvasRenderer {
         ctx.strokeStyle = 'rgba(192, 132, 252, 0.8)';
         ctx.lineWidth = 2;
         ctx.stroke();
+      }
+      }
+    } else if (map.theme === 'ice_age') {
+      // Glacier outer rim snowbanks & contour drifts
+      ctx.fillStyle = 'rgba(100, 140, 200, 0.28)';
+      ctx.beginPath();
+      ctx.ellipse(210, -45, 310, 95, 0, 0, Math.PI * 2);
+      ctx.ellipse(1060, 775, 340, 105, 0, 0, Math.PI * 2);
+      ctx.fill();
+
+      ctx.fillStyle = 'rgba(158, 197, 248, 0.42)';
+      ctx.beginPath();
+      ctx.ellipse(420, 120, 190, 56, -0.1, 0, Math.PI * 2);
+      ctx.ellipse(880, 610, 210, 62, 0.12, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Snowy pines around perimeter bleed
+      const pines: Vec2[] = [
+        { x: -55, y: 80 },
+        { x: 190, y: -32 },
+        { x: 540, y: -38 },
+        { x: 960, y: -30 },
+        { x: 1320, y: 110 },
+        { x: -60, y: 640 },
+        { x: 260, y: 748 },
+        { x: 870, y: 752 },
+        { x: 1330, y: 640 },
+      ];
+      for (const p of pines) {
+        ctx.save();
+        ctx.translate(p.x, p.y);
+        ctx.fillStyle = 'rgba(30, 58, 138, 0.16)';
+        ctx.beginPath();
+        ctx.ellipse(4, 26, 30, 10, 0, 0, Math.PI * 2);
+        ctx.fill();
+        // Stacked spruce tiers
+        ctx.fillStyle = '#115E59';
+        ctx.beginPath();
+        ctx.moveTo(0, -14);
+        ctx.lineTo(30, 24);
+        ctx.lineTo(-30, 24);
+        ctx.closePath();
+        ctx.fill();
+        ctx.fillStyle = '#0F766E';
+        ctx.beginPath();
+        ctx.moveTo(0, -34);
+        ctx.lineTo(24, 4);
+        ctx.lineTo(-24, 4);
+        ctx.closePath();
+        ctx.fill();
+        // Curved white snow cap
+        ctx.fillStyle = '#F8FAFC';
+        ctx.beginPath();
+        ctx.moveTo(0, -34);
+        ctx.lineTo(13, -13);
+        ctx.quadraticCurveTo(0, -7, -13, -13);
+        ctx.closePath();
+        ctx.fill();
+        ctx.restore();
+      }
+
+      // Faceted ice crystal shards
+      const crystals: Array<{ x: number; y: number; s: number }> = [
+        { x: 42, y: 360, s: 1 },
+        { x: 1235, y: 340, s: 1.05 },
+        { x: 640, y: 688, s: 0.9 },
+        { x: 350, y: 38, s: 0.85 },
+      ];
+      for (const c of crystals) {
+        ctx.save();
+        ctx.translate(c.x, c.y);
+        ctx.scale(c.s, c.s);
+        ctx.beginPath();
+        ctx.moveTo(0, -24);
+        ctx.lineTo(16, -4);
+        ctx.lineTo(10, 18);
+        ctx.lineTo(-12, 16);
+        ctx.lineTo(-16, -6);
+        ctx.closePath();
+        ctx.fillStyle = '#7DD3FC';
+        ctx.fill();
+        ctx.beginPath();
+        ctx.moveTo(0, -24);
+        ctx.lineTo(2, 17);
+        ctx.lineTo(-12, 16);
+        ctx.lineTo(-16, -6);
+        ctx.closePath();
+        ctx.fillStyle = '#E0F2FE';
+        ctx.fill();
+        ctx.lineWidth = 2;
+        ctx.strokeStyle = '#0369A1';
+        ctx.beginPath();
+        ctx.moveTo(0, -24);
+        ctx.lineTo(16, -4);
+        ctx.lineTo(10, 18);
+        ctx.lineTo(-12, 16);
+        ctx.lineTo(-16, -6);
+        ctx.closePath();
+        ctx.stroke();
+        ctx.restore();
+      }
+
+      // 14 twinkling 4-point frost sparkles
+      for (let i = 0; i < 14; i++) {
+        const sx = ((i * 197 + 85) % 1200) + 40;
+        const sy = ((i * 131 + 70) % 600) + 60;
+        const alpha = 0.3 + (Math.sin(time * 2.4 + i * 1.7) * 0.5 + 0.5) * 0.5;
+        const r = 4.5 + (i % 3) * 1.5;
+        ctx.save();
+        ctx.translate(sx, sy);
+        ctx.fillStyle = i % 2 === 0 ? `rgba(255, 255, 255, ${alpha})` : `rgba(186, 230, 253, ${alpha})`;
+        ctx.beginPath();
+        ctx.moveTo(0, -r);
+        ctx.quadraticCurveTo(0, 0, r, 0);
+        ctx.quadraticCurveTo(0, 0, 0, r);
+        ctx.quadraticCurveTo(0, 0, -r, 0);
+        ctx.quadraticCurveTo(0, 0, 0, -r);
+        ctx.fill();
+        ctx.restore();
+      }
+    } else if (map.theme === 'dino_swamp') {
+      // Soft sun-dappled moss islands
+      ctx.fillStyle = 'rgba(101, 163, 13, 0.36)';
+      ctx.beginPath();
+      ctx.ellipse(260, 140, 175, 65, -0.15, 0, Math.PI * 2);
+      ctx.ellipse(930, 595, 195, 70, 0.12, 0, Math.PI * 2);
+      ctx.ellipse(630, 65, 160, 50, 0, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Lily-pad ponds in outer margins
+      const ponds: Array<{ x: number; y: number; rx: number; ry: number }> = [
+        { x: 45, y: 585, rx: 64, ry: 34 },
+        { x: 1225, y: 110, rx: 60, ry: 32 },
+        { x: 645, y: 695, rx: 72, ry: 32 },
+      ];
+      for (let i = 0; i < ponds.length; i++) {
+        const p = ponds[i];
+        ctx.beginPath();
+        ctx.ellipse(p.x, p.y, p.rx, p.ry, 0, 0, Math.PI * 2);
+        ctx.fillStyle = '#0D9488';
+        ctx.fill();
+        ctx.lineWidth = 4;
+        ctx.strokeStyle = '#115E59';
+        ctx.stroke();
+
+        // Notched lime lily pads
+        for (let k = -1; k <= 1; k += 2) {
+          const lx = p.x + k * 22;
+          const ly = p.y + k * 6;
+          ctx.beginPath();
+          ctx.moveTo(lx, ly);
+          ctx.arc(lx, ly, 11, 0.35, Math.PI * 2 - 0.35);
+          ctx.closePath();
+          ctx.fillStyle = '#84CC16';
+          ctx.fill();
+        }
+        // Pink lotus bloom
+        ctx.beginPath();
+        ctx.arc(p.x - 4, p.y - 4, 6, 0, Math.PI * 2);
+        ctx.fillStyle = '#F472B6';
+        ctx.fill();
+        ctx.beginPath();
+        ctx.arc(p.x - 4, p.y - 4, 2.5, 0, Math.PI * 2);
+        ctx.fillStyle = '#FEF08A';
+        ctx.fill();
+      }
+
+      // Bioluminescent glowing mushrooms around perimeter
+      const shrooms: Array<{ x: number; y: number; cap: string; glow: string }> = [
+        { x: 35, y: 115, cap: '#2DD4BF', glow: 'rgba(45, 212, 191, 0.22)' },
+        { x: 60, y: 128, cap: '#FB923C', glow: 'rgba(251, 146, 60, 0.22)' },
+        { x: 1240, y: 540, cap: '#2DD4BF', glow: 'rgba(45, 212, 191, 0.22)' },
+        { x: 260, y: 695, cap: '#FB923C', glow: 'rgba(251, 146, 60, 0.22)' },
+        { x: 960, y: 42, cap: '#2DD4BF', glow: 'rgba(45, 212, 191, 0.22)' },
+      ];
+      for (const m of shrooms) {
+        ctx.save();
+        ctx.translate(m.x, m.y);
+        ctx.beginPath();
+        ctx.arc(0, -6, 22, 0, Math.PI * 2);
+        ctx.fillStyle = m.glow;
+        ctx.fill();
+        ctx.fillStyle = '#FEF3C7';
+        ctx.fillRect(-4, -4, 8, 13);
+        ctx.beginPath();
+        ctx.arc(0, -4, 13, Math.PI, 0);
+        ctx.closePath();
+        ctx.fillStyle = m.cap;
+        ctx.fill();
+        ctx.fillStyle = '#FFFBEB';
+        ctx.beginPath();
+        ctx.arc(-4, -9, 2.2, 0, Math.PI * 2);
+        ctx.arc(4, -7, 1.8, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.restore();
+      }
+
+      // Outer bleed mist wisps
+      ctx.fillStyle = 'rgba(236, 253, 245, 0.14)';
+      for (let i = 0; i < 5; i++) {
+        const mx = ((i * 310 + time * 10) % 1560) - 140;
+        const my = i % 2 === 0 ? 18 + i * 8 : 700 - i * 6;
+        ctx.beginPath();
+        ctx.ellipse(mx, my, 95, 24, 0, 0, Math.PI * 2);
+        ctx.fill();
       }
     } else {
       // Volcano Peak glowing magma fissures
@@ -254,9 +470,25 @@ export class CanvasRenderer {
   private drawPaths(map: MapDef, bakedPaths: BakedPath[]): void {
     const { ctx } = this;
     const borderColor =
-      map.theme === 'jungle' ? '#B48A5A' : map.theme === 'canyon' ? '#92400E' : '#F97316';
+      map.theme === 'jungle'
+        ? '#B48A5A'
+        : map.theme === 'canyon'
+          ? '#92400E'
+          : map.theme === 'ice_age'
+            ? '#0284C7'
+            : map.theme === 'dino_swamp'
+              ? '#713F12'
+              : '#F97316';
     const fillColor =
-      map.theme === 'jungle' ? '#E7C891' : map.theme === 'canyon' ? '#E5C185' : '#64748B';
+      map.theme === 'jungle'
+        ? '#E7C891'
+        : map.theme === 'canyon'
+          ? '#E5C185'
+          : map.theme === 'ice_age'
+            ? '#BAE6FD'
+            : map.theme === 'dino_swamp'
+              ? '#A16207'
+              : '#64748B';
 
     for (const bp of bakedPaths) {
       if (bp.samples.length < 2) continue;
@@ -276,14 +508,64 @@ export class CanvasRenderer {
       ctx.strokeStyle = borderColor;
       ctx.stroke();
 
+      if (map.theme === 'ice_age') {
+        ctx.lineWidth = 49;
+        ctx.strokeStyle = '#38BDF8';
+        ctx.stroke();
+      }
+
       ctx.lineWidth = 44;
       ctx.strokeStyle = fillColor;
       ctx.stroke();
+
+      // Ice Age specular ice streaks
+      if (map.theme === 'ice_age') {
+        ctx.strokeStyle = 'rgba(255, 255, 255, 0.48)';
+        ctx.lineWidth = 3;
+        for (let i = 6; i < bp.samples.length - 6; i += 14) {
+          const s = bp.samples[i];
+          ctx.save();
+          ctx.translate(s.x, s.y);
+          ctx.rotate(s.angle);
+          ctx.beginPath();
+          ctx.moveTo(-8, -11);
+          ctx.lineTo(10, 9);
+          ctx.stroke();
+          ctx.restore();
+        }
+      }
+
+      // Dino Swamp rounded timber boardwalk planks + moss tufts
+      if (map.theme === 'dino_swamp') {
+        for (let i = 4; i < bp.samples.length - 4; i += 5) {
+          const s = bp.samples[i];
+          ctx.save();
+          ctx.translate(s.x, s.y);
+          ctx.rotate(s.angle);
+          ctx.beginPath();
+          drawRoundRect(ctx, -6, -19, 12, 38, 3);
+          ctx.fillStyle = '#B45309';
+          ctx.fill();
+          ctx.lineWidth = 1.6;
+          ctx.strokeStyle = '#451A03';
+          ctx.stroke();
+          ctx.fillStyle = '#D97706';
+          ctx.fillRect(-4, -16, 4, 32);
+          if (i % 15 === 0) {
+            ctx.fillStyle = '#84CC16';
+            ctx.beginPath();
+            ctx.arc(0, i % 30 === 0 ? -24 : 24, 4, 0, Math.PI * 2);
+            ctx.fill();
+          }
+          ctx.restore();
+        }
+      }
+
       ctx.restore();
     }
 
-    // Wooden plank bridge where Jungle River trail crosses the turquoise river
-    if (map.theme === 'jungle') {
+    // Wooden plank bridge where campaign Jungle River trail crosses the turquoise river
+    if (map.id === 'jungle_river') {
       ctx.save();
       ctx.translate(710, 540);
       ctx.rotate(-0.24);
@@ -323,10 +605,37 @@ export class CanvasRenderer {
       ctx.fill();
 
       const glow = 0.45 + Math.sin(time * 4) * 0.2;
-      ctx.fillStyle = `rgba(249, 115, 22, ${glow})`;
+      ctx.fillStyle =
+        map.theme === 'ice_age'
+          ? `rgba(56, 189, 248, ${glow})`
+          : map.theme === 'dino_swamp'
+            ? `rgba(132, 204, 22, ${glow})`
+            : `rgba(249, 115, 22, ${glow})`;
       ctx.beginPath();
       ctx.arc(0, 2, 13, 0, Math.PI * 2);
       ctx.fill();
+
+      // Theme-specific cave accents
+      if (map.theme === 'ice_age') {
+        ctx.fillStyle = '#93C5FD';
+        for (const ix of [-16, -5, 6, 16]) {
+          ctx.beginPath();
+          ctx.moveTo(ix - 4, -18);
+          ctx.lineTo(ix + 4, -18);
+          ctx.lineTo(ix, -4);
+          ctx.closePath();
+          ctx.fill();
+        }
+      } else if (map.theme === 'dino_swamp') {
+        ctx.strokeStyle = '#65A30D';
+        ctx.lineWidth = 3;
+        for (const vx of [-14, 0, 14]) {
+          ctx.beginPath();
+          ctx.moveTo(vx, -24);
+          ctx.quadraticCurveTo(vx + 4, -12, vx - 2, -2);
+          ctx.stroke();
+        }
+      }
       ctx.restore();
     }
   }
@@ -390,14 +699,32 @@ export class CanvasRenderer {
         ctx.fill();
       }
 
-      // Carved stone medallion
+      // Carved stone medallion (deeper granite in Ice Age for high Dino contrast)
+      const padFill =
+        state.map.theme === 'ice_age'
+          ? isSelected
+            ? '#94A3B8'
+            : '#64748B'
+          : isSelected
+            ? '#CBD5E1'
+            : '#94A3B8';
+      const padBevel = state.map.theme === 'ice_age' ? '#334155' : '#475569';
       ctx.beginPath();
       ctx.arc(0, 0, 28, 0, Math.PI * 2);
-      ctx.fillStyle = isSelected ? '#CBD5E1' : '#94A3B8';
+      ctx.fillStyle = padFill;
       ctx.fill();
       ctx.lineWidth = 4;
-      ctx.strokeStyle = pad.highGround ? '#F59E0B' : '#475569';
+      ctx.strokeStyle = pad.highGround ? '#F59E0B' : padBevel;
       ctx.stroke();
+
+      if (state.map.theme === 'dino_swamp') {
+        ctx.fillStyle = '#84CC16';
+        ctx.beginPath();
+        ctx.arc(-20, -18, 3.2, 0, Math.PI * 2);
+        ctx.arc(21, 16, 2.8, 0, Math.PI * 2);
+        ctx.arc(-16, 22, 2.4, 0, Math.PI * 2);
+        ctx.fill();
+      }
 
       // Empty pad shimmer when player can afford at least one tower
       if (!tower && canAffordAny) {
@@ -502,10 +829,35 @@ export class CanvasRenderer {
     maxEggs: number,
     mood: 'calm' | 'nervous' | 'cheer',
     time: number,
+    theme: MapDef['theme'],
   ): void {
     const { ctx } = this;
     ctx.save();
     ctx.translate(pos.x, pos.y);
+
+    // Biome-specific nest ring accents
+    if (theme === 'ice_age') {
+      ctx.fillStyle = '#15803D';
+      for (let i = 0; i < 8; i++) {
+        const a = (i / 8) * Math.PI * 2;
+        ctx.beginPath();
+        ctx.ellipse(Math.cos(a) * 52, 14 + Math.sin(a) * 26, 13, 6, a, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      ctx.fillStyle = 'rgba(248, 250, 252, 0.8)';
+      ctx.beginPath();
+      ctx.ellipse(-44, 24, 14, 5, -0.2, 0, Math.PI * 2);
+      ctx.ellipse(44, 22, 14, 5, 0.2, 0, Math.PI * 2);
+      ctx.fill();
+    } else if (theme === 'dino_swamp') {
+      ctx.fillStyle = '#4ADE80';
+      for (let i = 0; i < 7; i++) {
+        const a = (i / 7) * Math.PI * 2;
+        ctx.beginPath();
+        ctx.ellipse(Math.cos(a) * 54, 14 + Math.sin(a) * 27, 16, 6, a, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    }
 
     // Woven twig nest
     ctx.beginPath();
