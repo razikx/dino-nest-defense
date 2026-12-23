@@ -5,6 +5,7 @@ import {
   loadSaveData,
   persistSaveData,
   recordEndlessWave,
+  recordPackRushResult,
   sanitizeSaveData,
 } from '../src/game/storage';
 
@@ -112,5 +113,25 @@ describe('Storage sanitization and fail-safe persistence', () => {
     });
     expect(clean.bestEndlessWave).toEqual({ sunny: 0, volcano: 14 });
     expect(clean.dailyBestWave).toEqual({ date: '', sunny: 0, volcano: 0 });
+  });
+
+  it('sanitizes v3 Pack Rush stars and Sunny Stampede clears while preserving v1/v2 saves', () => {
+    const clean = sanitizeSaveData({
+      stars: { jungle_river: 2 },
+      packRushStars: { clover_valley: 5, twin_bridge_basin: -2, crater_fortress: 1.9, fake_valley: 3 },
+      packRushSunnyCleared: ['clover_valley', 'clover_valley', 'unknown_valley'],
+    });
+    expect(clean.stars.jungle_river).toBe(2);
+    expect(clean.packRushStars).toEqual({
+      clover_valley: 3,
+      twin_bridge_basin: 0,
+      crater_fortress: 1,
+    });
+    expect(clean.packRushSunnyCleared).toEqual(['clover_valley']);
+
+    const updated = recordPackRushResult(clean, 'twin_bridge_basin', 'volcano', 2);
+    expect(updated.packRushStars.twin_bridge_basin).toBe(2);
+    const updatedSunny = recordPackRushResult(updated, 'twin_bridge_basin', 'sunny', 3);
+    expect(updatedSunny.packRushSunnyCleared).toEqual(['clover_valley', 'twin_bridge_basin']);
   });
 });

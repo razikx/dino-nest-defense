@@ -1,25 +1,31 @@
 import { useState } from 'react';
 import type { GameMode, SaveData } from '../game/types';
-import { getTotalStars } from '../game/storage';
+import { getPackRushTotalStars, getTotalStars } from '../game/storage';
 import { PortraitCanvas } from './PortraitCanvas';
+
+export type GamePillar = 'classic' | 'pack_rush';
 
 interface TitleScreenProps {
   save: SaveData;
+  initialPillar?: GamePillar;
   onUnlockAudio: () => void;
-  onSelectMode: (mode: GameMode) => void;
+  onSelectMode: (mode: GameMode, pillar: GamePillar) => void;
   onOpenTrophyCave: () => void;
   onToggleMute: () => void;
 }
 
 export function TitleScreen({
   save,
+  initialPillar = 'classic',
   onUnlockAudio,
   onSelectMode,
   onOpenTrophyCave,
   onToggleMute,
 }: TitleScreenProps) {
   const [playUnlocked, setPlayUnlocked] = useState(false);
+  const [pillar, setPillar] = useState<GamePillar>(initialPillar);
   const totalStars = getTotalStars(save);
+  const packRushStars = getPackRushTotalStars(save);
 
   const handlePlayTap = () => {
     onUnlockAudio();
@@ -28,7 +34,6 @@ export function TitleScreen({
 
   return (
     <div className="screen-overlay title-screen">
-      {/* Decorative sunlit jungle horizon */}
       <div className="title-volcano" aria-hidden="true" />
       <div className="title-hills" aria-hidden="true" />
 
@@ -78,32 +83,86 @@ export function TitleScreen({
             <span className="play-tri">▶</span> PLAY
           </button>
         ) : (
-          <div className="mode-cards">
-            <button
-              type="button"
-              className="mode-card sunny-card"
-              onClick={() => onSelectMode('sunny')}
-            >
-              <div className="mode-card-art">
-                <PortraitCanvas kind="egg" mood="cheer" size={56} />
-                <span className="mode-badge sunny-badge">10 Eggs • Friendly Rescue</span>
-              </div>
-              <div className="mode-card-title">Sunny Valley</div>
-              <div className="mode-card-desc">Relaxed &amp; Co-Op Ready</div>
-            </button>
+          <div className="title-pillar-wrap">
+            <div className="pillar-switcher" role="tablist" aria-label="Game Mode">
+              <button
+                type="button"
+                role="tab"
+                aria-selected={pillar === 'classic'}
+                className={pillar === 'classic' ? 'pillar-tab classic-active' : 'pillar-tab'}
+                onClick={() => setPillar('classic')}
+              >
+                🏰 Classic Defense
+              </button>
+              <button
+                type="button"
+                role="tab"
+                aria-selected={pillar === 'pack_rush'}
+                className={pillar === 'pack_rush' ? 'pillar-tab packrush-active' : 'pillar-tab'}
+                onClick={() => setPillar('pack_rush')}
+              >
+                🐾 Pack Rush
+                <span className="pillar-new-badge">NEW!</span>
+              </button>
+            </div>
 
-            <button
-              type="button"
-              className="mode-card volcano-card"
-              onClick={() => onSelectMode('volcano')}
-            >
-              <div className="mode-card-art">
-                <PortraitCanvas kind="dino" id="raptor" level={3} size={58} />
-                <span className="mode-badge volcano-badge">★ {totalStars}/9 Stars</span>
+            {pillar === 'classic' ? (
+              <div className="mode-cards">
+                <button
+                  type="button"
+                  className="mode-card sunny-card"
+                  onClick={() => onSelectMode('sunny', 'classic')}
+                >
+                  <div className="mode-card-art">
+                    <PortraitCanvas kind="egg" mood="cheer" size={56} />
+                    <span className="mode-badge sunny-badge">10 Eggs • Friendly Rescue</span>
+                  </div>
+                  <div className="mode-card-title">Sunny Valley</div>
+                  <div className="mode-card-desc">Relaxed &amp; Co-Op Ready</div>
+                </button>
+
+                <button
+                  type="button"
+                  className="mode-card volcano-card"
+                  onClick={() => onSelectMode('volcano', 'classic')}
+                >
+                  <div className="mode-card-art">
+                    <PortraitCanvas kind="dino" id="raptor" level={3} size={58} />
+                    <span className="mode-badge volcano-badge">★ {totalStars}/9 Stars</span>
+                  </div>
+                  <div className="mode-card-title">Volcano Siege</div>
+                  <div className="mode-card-desc">5 Eggs • Classic 3-Star</div>
+                </button>
               </div>
-              <div className="mode-card-title">Volcano Siege</div>
-              <div className="mode-card-desc">5 Eggs • Classic 3-Star</div>
-            </button>
+            ) : (
+              <div className="mode-cards">
+                <button
+                  type="button"
+                  className="mode-card sunny-card"
+                  onClick={() => onSelectMode('sunny', 'pack_rush')}
+                >
+                  <div className="mode-card-art">
+                    <PortraitCanvas kind="dino" id="raptor" level={2} hat={save.equippedHat} size={58} />
+                    <span className="mode-badge sunny-badge">Mega Magnet • +1 Pack Dino • Mama T-Rex</span>
+                  </div>
+                  <div className="mode-card-title">Sunny Stampede</div>
+                  <div className="mode-card-desc">Kid Mode • Action Pack Rush</div>
+                </button>
+
+                <button
+                  type="button"
+                  className="mode-card volcano-card"
+                  onClick={() => onSelectMode('volcano', 'pack_rush')}
+                >
+                  <div className="mode-card-art">
+                    <PortraitCanvas kind="dino" id="raptor" level={3} hat={save.equippedHat} size={58} />
+                    <span className="mode-badge volcano-badge">★ {packRushStars}/9 Valley Stars</span>
+                  </div>
+                  <div className="mode-card-title">Volcano Siege</div>
+                  <div className="mode-card-desc">3 Valleys • Swarm Challenge</div>
+                </button>
+              </div>
+            )}
           </div>
         )}
       </div>

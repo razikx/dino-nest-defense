@@ -3,10 +3,15 @@ import { BuildWheel } from './components/BuildWheel';
 import { EndModal } from './components/EndModal';
 import { GameHUD } from './components/GameHUD';
 import { MapSelect } from './components/MapSelect';
+import { PackRushEndModal } from './components/PackRushEndModal';
+import { PackRushHUD } from './components/PackRushHUD';
+import { PackRushMapSelect } from './components/PackRushMapSelect';
 import { RotateOverlay } from './components/RotateOverlay';
-import { TitleScreen } from './components/TitleScreen';
+import { TitleScreen, type GamePillar } from './components/TitleScreen';
 import { TrophyCave } from './components/TrophyCave';
 import { observeResize } from './game/observeResize';
+import { PackRushEngine } from './game/packRush/packRushEngine';
+import type { PackRushHudSnapshot } from './game/packRush/types';
 import { createRandomSeed } from './game/proceduralMap';
 import { GameSimulation } from './game/simulation';
 import type {
@@ -17,6 +22,7 @@ import type {
   MapTheme,
   SaveData,
   TowerId,
+  ValleyId,
 } from './game/types';
 
 function checkPortraitPhone(): boolean {
@@ -26,27 +32,42 @@ function checkPortraitPhone(): boolean {
   return vw < vh && Math.min(vw, vh) < 600;
 }
 
+type PackRushScreen = 'NONE' | 'VALLEY_SELECT' | 'PLAYING';
+
 export function App() {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const packCanvasRef = useRef<HTMLCanvasElement | null>(null);
   const simRef = useRef<GameSimulation | null>(null);
+  const packRef = useRef<PackRushEngine | null>(null);
   const lastEndlessThemeRef = useRef<MapTheme | undefined>(undefined);
 
   if (!simRef.current) {
     simRef.current = new GameSimulation();
   }
+  if (!packRef.current) {
+    packRef.current = new PackRushEngine(simRef.current.audio, simRef.current.save);
+  }
 
   const [hud, setHud] = useState<HudSnapshot>(() => simRef.current!.getHudSnapshot());
+  const [prHud, setPrHud] = useState<PackRushHudSnapshot>(() => packRef.current!.getHudSnapshot());
   const [save, setSave] = useState<SaveData>(() => simRef.current!.save);
+  const [prScreen, setPrScreen] = useState<PackRushScreen>('NONE');
+  const [prMode, setPrMode] = useState<GameMode>('sunny');
+  const [lastPillar, setLastPillar] = useState<GamePillar>('classic');
   const [trophyOpen, setTrophyOpen] = useState(false);
   const [isPortraitPhone, setIsPortraitPhone] = useState<boolean>(checkPortraitPhone);
 
-  const syncSave = useCallback(() => {
-    if (simRef.current) {
-      setSave({ ...simRef.current.save });
-    }
+  const syncSaveFromSim = useCallback(() => {
+    const sim = simRef.current;
+    const pack = packRef.current;
+    if (!sim || !pack) return;
+    const next = { ...sim.save };
+    pack.syncSave(next);
+    setSave(next);
   }, []);
 
+  // Classic Defense simulation lifecycle
   useEffect(() => {
     const sim = simRef.current!;
     const canvas = canvasRef.current;
@@ -56,23 +77,30 @@ export function App() {
     sim.attachCanvas(canvas);
     sim.setHudListener((snap) => {
       setHud(snap);
-      setSave({ ...sim.save });
+      const next = { ...sim.save };
+      packRef.current?.syncSave(next);
+      setSave(next);
     });
     sim.resize(container.clientWidth, container.clientHeight);
     sim.startLoop();
 
     const stopObserving = observeResize(container, () => {
       sim.resize(container.clientWidth, container.clientHeight);
+      packRef.current?.resize(container.clientWidth, container.clientHeight);
       const portrait = checkPortraitPhone();
       setIsPortraitPhone(portrait);
       if (portrait && sim.phase === 'PLAYING') {
         sim.togglePause();
+      }
+      if (portrait && packRef.current?.gamePhase === 'PLAYING') {
+        packRef.current.togglePause();
       }
     });
 
     const onVisibility = () => {
       if (document.hidden) {
         sim.pauseForBackground();
+        packRef.current?.pauseForBackground();
       }
     };
     document.addEventListener('visibilitychange', onVisibility);
@@ -85,16 +113,61 @@ export function App() {
     };
   }, []);
 
+  // Pack Rush engine lifecycle (runs only while actively in Pack Rush gameplay)
+  useEffect(() => {
+    if (prScreen !== 'PLAYING') return;
+    const pack = packRef.current!;
+    const canvas = packCanvasRef.current;
+    const container = containerRef.current;
+    if (!canvas || !container) return;
+
+    pack.attachCanvas(canvas);
+    pack.setHudListener((snap) => {
+      setPrHud(snap);
+      // Sync Pack Rush stars/clears back into shared save & Classic sim
+      if (simRef.current) {
+        simRef.current.save = { ...pack.save };
+      }
+      setSave({ ...pack.save });
+    });
+    pack.resize(container.clientWidth, container.clientHeight);
+    pack.startLoop();
+
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === ' ' || e.key.startsWith('Arrow')) e.preventDefault();
+      pack.handleKeyDown(e.key);
+    };
+    const onKeyUp = (e: KeyboardEvent) => {
+      pack.handleKeyUp(e.key);
+    };
+    window.addEventListener('keydown', onKeyDown);
+    window.addEventListener('keyup', onKeyUp);
+
+    return () => {
+      window.removeEventListener('keydown', onKeyDown);
+      window.removeEventListener('keyup', onKeyUp);
+      pack.setHudListener(null);
+      pack.stopLoop();
+    };
+  }, [prScreen]);
+
   const handleUnlockAudio = useCallback(() => {
     simRef.current?.audio.unlock();
     simRef.current?.audio.playFanfare();
   }, []);
 
-  const handleSelectMode = useCallback((mode: GameMode) => {
+  const handleSelectMode = useCallback((mode: GameMode, pillar: GamePillar) => {
     const sim = simRef.current!;
     sim.audio.unlock();
-    sim.mode = mode;
-    sim.setPhase('MAP_SELECT');
+    setLastPillar(pillar);
+    if (pillar === 'pack_rush') {
+      setPrMode(mode);
+      setPrScreen('VALLEY_SELECT');
+    } else {
+      setPrScreen('NONE');
+      sim.mode = mode;
+      sim.setPhase('MAP_SELECT');
+    }
   }, []);
 
   const handleChangeMode = useCallback((mode: GameMode) => {
@@ -120,6 +193,18 @@ export function App() {
     [],
   );
 
+  const handleSelectValley = useCallback(
+    (valleyId: ValleyId) => {
+      const pack = packRef.current!;
+      pack.audio.unlock();
+      pack.syncSave(simRef.current!.save);
+      pack.startValley(valleyId, prMode);
+      setPrHud(pack.getHudSnapshot());
+      setPrScreen('PLAYING');
+    },
+    [prMode],
+  );
+
   const handleRestart = useCallback(() => {
     const sim = simRef.current!;
     if (sim.mapId === 'endless' && sim.expeditionSeed !== null) {
@@ -141,17 +226,17 @@ export function App() {
       sim.audio.unlock();
       sim.equipHat(hatId);
       sim.audio.playBuild();
-      syncSave();
+      syncSaveFromSim();
     },
-    [syncSave],
+    [syncSaveFromSim],
   );
 
   const handleToggleMute = useCallback(() => {
     const sim = simRef.current!;
     sim.audio.unlock();
     sim.toggleMute();
-    syncSave();
-  }, [syncSave]);
+    syncSaveFromSim();
+  }, [syncSaveFromSim]);
 
   const handlePreviewVoice = useCallback((towerId: TowerId) => {
     const sim = simRef.current!;
@@ -159,17 +244,21 @@ export function App() {
     sim.audio.playDinoVoice(towerId);
   }, []);
 
-  const showGameplayCanvas =
-    hud.phase === 'PLAYING' ||
-    hud.phase === 'PAUSED' ||
-    hud.phase === 'VICTORY' ||
-    hud.phase === 'DEFEAT';
+  const showClassicCanvas =
+    prScreen === 'NONE' &&
+    (hud.phase === 'PLAYING' ||
+      hud.phase === 'PAUSED' ||
+      hud.phase === 'VICTORY' ||
+      hud.phase === 'DEFEAT');
+
+  const showPackRushCanvas = prScreen === 'PLAYING';
 
   return (
     <div ref={containerRef} className="app-root">
+      {/* Classic Defense Canvas */}
       <canvas
         ref={canvasRef}
-        className={showGameplayCanvas ? 'game-canvas' : 'game-canvas hidden-canvas'}
+        className={showClassicCanvas ? 'game-canvas' : 'game-canvas hidden-canvas'}
         onPointerDown={(e) => {
           e.currentTarget.setPointerCapture(e.pointerId);
           simRef.current?.handlePointerDown(e.clientX, e.clientY);
@@ -185,9 +274,31 @@ export function App() {
         }}
       />
 
-      {hud.phase === 'TITLE' && (
+      {/* Pack Rush Canvas */}
+      {showPackRushCanvas && (
+        <canvas
+          ref={packCanvasRef}
+          className="game-canvas"
+          onPointerDown={(e) => {
+            e.currentTarget.setPointerCapture(e.pointerId);
+            packRef.current?.handlePointerDown(e.clientX, e.clientY, e.pointerId);
+          }}
+          onPointerMove={(e) => {
+            packRef.current?.handlePointerMove(e.clientX, e.clientY, e.pointerId);
+          }}
+          onPointerUp={(e) => {
+            packRef.current?.handlePointerUp(e.clientX, e.clientY, e.pointerId);
+          }}
+          onPointerCancel={(e) => {
+            packRef.current?.handlePointerUp(undefined, undefined, e.pointerId);
+          }}
+        />
+      )}
+
+      {prScreen === 'NONE' && hud.phase === 'TITLE' && (
         <TitleScreen
           save={save}
+          initialPillar={lastPillar}
           onUnlockAudio={handleUnlockAudio}
           onSelectMode={handleSelectMode}
           onOpenTrophyCave={() => setTrophyOpen(true)}
@@ -195,7 +306,7 @@ export function App() {
         />
       )}
 
-      {hud.phase === 'MAP_SELECT' && (
+      {prScreen === 'NONE' && hud.phase === 'MAP_SELECT' && (
         <MapSelect
           mode={hud.mode}
           save={save}
@@ -207,7 +318,21 @@ export function App() {
         />
       )}
 
-      {showGameplayCanvas && (
+      {prScreen === 'VALLEY_SELECT' && (
+        <PackRushMapSelect
+          mode={prMode}
+          save={save}
+          onChangeMode={setPrMode}
+          onSelectValley={handleSelectValley}
+          onBack={() => {
+            setPrScreen('NONE');
+            simRef.current?.setPhase('TITLE');
+          }}
+          onOpenTrophyCave={() => setTrophyOpen(true)}
+        />
+      )}
+
+      {showClassicCanvas && (
         <GameHUD
           hud={hud}
           onToggleSpeed={() => simRef.current?.toggleSpeed()}
@@ -219,7 +344,7 @@ export function App() {
         />
       )}
 
-      {hud.phase === 'PLAYING' && hud.selectedPad && (
+      {showClassicCanvas && hud.phase === 'PLAYING' && hud.selectedPad && (
         <BuildWheel
           selectedPad={hud.selectedPad}
           amber={hud.amber}
@@ -232,16 +357,39 @@ export function App() {
         />
       )}
 
-      {(hud.phase === 'PAUSED' || hud.phase === 'VICTORY' || hud.phase === 'DEFEAT') && (
-        <EndModal
-          hud={hud}
-          onResume={() => simRef.current?.togglePause()}
-          onRestart={handleRestart}
-          onNextMap={(nextId) => simRef.current?.startMap(nextId, hud.mode)}
-          onContinueEndless={() => simRef.current?.continueIntoEndless()}
-          onNewEndlessMap={handleNewEndlessMap}
-          onMapSelect={() => simRef.current?.setPhase('MAP_SELECT')}
-          onOpenTrophyCave={() => setTrophyOpen(true)}
+      {showClassicCanvas &&
+        (hud.phase === 'PAUSED' || hud.phase === 'VICTORY' || hud.phase === 'DEFEAT') && (
+          <EndModal
+            hud={hud}
+            onResume={() => simRef.current?.togglePause()}
+            onRestart={handleRestart}
+            onNextMap={(nextId) => simRef.current?.startMap(nextId, hud.mode)}
+            onContinueEndless={() => simRef.current?.continueIntoEndless()}
+            onNewEndlessMap={handleNewEndlessMap}
+            onMapSelect={() => simRef.current?.setPhase('MAP_SELECT')}
+            onOpenTrophyCave={() => setTrophyOpen(true)}
+          />
+        )}
+
+      {showPackRushCanvas && (
+        <PackRushHUD
+          hud={prHud}
+          onToggleSpeed={() => packRef.current?.toggleSpeed()}
+          onToggleMute={handleToggleMute}
+          onTogglePause={() => packRef.current?.togglePause()}
+          onBattleHorn={() => packRef.current?.triggerBattleHorn()}
+          onDinoDash={() => packRef.current?.activateDinoDash()}
+          onRallyWhistle={() => packRef.current?.activateRallyWhistle()}
+        />
+      )}
+
+      {showPackRushCanvas && prHud.gamePhase !== 'PLAYING' && (
+        <PackRushEndModal
+          hud={prHud}
+          onResume={() => packRef.current?.togglePause()}
+          onRestart={() => packRef.current?.startValley(prHud.valleyId, prHud.mode)}
+          onNextValley={(nextId) => packRef.current?.startValley(nextId, prHud.mode)}
+          onValleySelect={() => setPrScreen('VALLEY_SELECT')}
         />
       )}
 

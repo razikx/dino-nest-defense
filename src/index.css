@@ -1738,3 +1738,539 @@ canvas {
     transition: none;
   }
 }
+
+
+/* ============================================================================
+   Dino Pack Rush (v3) — Mode Switcher, Valley Picker & Touch HUD
+   Strict Safari 13+ / iPadOS guardrails: explicit top/right/bottom/left,
+   100%/100vh/100dvh fallbacks, zero inset:, safe-area padding.
+   ============================================================================ */
+
+.title-pillar-wrap {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 14px;
+  width: 100%;
+}
+
+.pillar-switcher {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  background: #78350F;
+  border: 4px solid #451A03;
+  border-radius: 999px;
+  padding: 5px;
+  width: min(520px, 92vw);
+  box-shadow: 0 6px 0 #451A03;
+}
+
+.pillar-tab {
+  flex: 1;
+  min-height: 48px;
+  border: none;
+  border-radius: 999px;
+  background: transparent;
+  color: #FEF3C7;
+  font-family: inherit;
+  font-size: 16px;
+  font-weight: 900;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  transition: transform 0.12s ease;
+}
+
+.pillar-tab:active {
+  transform: scale(0.97);
+}
+
+.pillar-tab.classic-active {
+  background: #38BDF8;
+  color: #082F49;
+  box-shadow: 0 4px 0 #0369A1;
+}
+
+.pillar-tab.packrush-active {
+  background: #F97316;
+  color: #FFFBEB;
+  box-shadow: 0 4px 0 #9A3412;
+}
+
+.pillar-new-badge {
+  background: #FACC15;
+  color: #451A03;
+  font-size: 11px;
+  font-weight: 900;
+  padding: 2px 7px;
+  border-radius: 999px;
+  border: 2px solid #92400E;
+}
+
+/* Pack Rush Valley Picker */
+.packrush-select-screen {
+  justify-content: flex-start;
+  gap: 14px;
+}
+
+.valley-header {
+  text-align: center;
+  color: #FFFBEB;
+  text-shadow: 0 3px 0 #451A03;
+}
+
+.valley-header h2 {
+  margin: 0;
+  font-size: clamp(22px, 3vw, 32px);
+  font-weight: 900;
+}
+
+.valley-header p {
+  margin: 4px 0 0;
+  font-size: 14px;
+  font-weight: 700;
+  color: #FEF3C7;
+}
+
+.valley-cards-row {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 16px;
+  width: min(1040px, 94vw);
+  margin: 0 auto;
+}
+
+.valley-card {
+  min-height: 185px;
+  border-radius: 22px;
+  border: 4px solid #78350F;
+  box-shadow: 0 8px 0 #451A03;
+  padding: 14px 16px;
+  text-align: left;
+  font-family: inherit;
+  cursor: pointer;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 6px;
+  transition: transform 0.12s ease;
+}
+
+.valley-card:active {
+  transform: translateY(3px);
+}
+
+.valley-clover {
+  background: linear-gradient(160deg, #DCFCE7 0%, #86EFAC 100%);
+  border-color: #16A34A;
+  color: #14532D;
+}
+
+.valley-basin {
+  background: linear-gradient(160deg, #E0F2FE 0%, #7DD3FC 100%);
+  border-color: #0284C7;
+  color: #0C4A6E;
+}
+
+.valley-crater {
+  background: linear-gradient(160deg, #FEE2E2 0%, #FCA5A5 100%);
+  border-color: #DC2626;
+  color: #7F1D1D;
+}
+
+.valley-card-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.valley-icon {
+  font-size: 30px;
+  line-height: 1;
+}
+
+.valley-diff-chip {
+  background: rgba(255, 251, 235, 0.88);
+  color: #451A03;
+  font-size: 11px;
+  font-weight: 900;
+  padding: 3px 9px;
+  border-radius: 999px;
+  border: 2px solid #78350F;
+}
+
+.valley-card-title {
+  font-size: 20px;
+  font-weight: 900;
+  line-height: 1.15;
+}
+
+.valley-card-sub {
+  font-size: 13px;
+  font-weight: 800;
+  opacity: 0.9;
+}
+
+.valley-card-details {
+  font-size: 12px;
+  font-weight: 700;
+  opacity: 0.82;
+}
+
+.valley-card-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-top: 4px;
+}
+
+.valley-stars {
+  display: flex;
+  gap: 3px;
+  font-size: 20px;
+}
+
+.star-slot {
+  color: rgba(69, 26, 3, 0.25);
+}
+
+.star-slot.filled {
+  color: #F59E0B;
+  text-shadow: 0 2px 0 #78350F;
+}
+
+.stampede-clear-chip {
+  background: #FEF3C7;
+  color: #92400E;
+  border: 2px solid #D97706;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 900;
+  padding: 2px 8px;
+}
+
+/* Pack Rush Gameplay HUD */
+.pr-hud-layer {
+  position: fixed;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  z-index: 8;
+  pointer-events: none;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  padding-top: max(12px, env(safe-area-inset-top));
+  padding-right: max(12px, env(safe-area-inset-right));
+  padding-bottom: max(12px, env(safe-area-inset-bottom));
+  padding-left: max(12px, env(safe-area-inset-left));
+}
+
+.pr-hud-top {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.pr-hud-left,
+.pr-hud-right {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  pointer-events: auto;
+}
+
+.pr-hud-center {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+}
+
+.pr-hero-hp-pill,
+.pr-sunny-chip {
+  background: #1C1917;
+  color: #FFFBEB;
+  border: 3px solid #78350F;
+  border-radius: 999px;
+  padding: 5px 10px;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 13px;
+  font-weight: 900;
+}
+
+.pr-sunny-chip {
+  background: #ECFDF5;
+  color: #065F46;
+  border-color: #10B981;
+}
+
+.pr-mini-bar {
+  width: 66px;
+  height: 10px;
+  background: #44403C;
+  border-radius: 999px;
+  overflow: hidden;
+}
+
+.pr-mini-bar-fill {
+  height: 100%;
+  background: #EF4444;
+  transition: width 0.12s linear;
+}
+
+.pr-respawn-txt {
+  color: #FCA5A5;
+}
+
+.pr-wave-pill {
+  padding: 5px 14px;
+  border-radius: 999px;
+  font-size: 14px;
+  font-weight: 900;
+  border: 3px solid #78350F;
+  box-shadow: 0 3px 0 #451A03;
+}
+
+.pr-wave-prep {
+  background: #FEF3C7;
+  color: #78350F;
+}
+
+.pr-wave-siege {
+  background: #1C1917;
+  color: #FEF3C7;
+  border-color: #F97316;
+}
+
+.pr-nest-bar-wrap {
+  width: min(240px, 34vw);
+  background: #1C1917;
+  border: 3px solid #78350F;
+  border-radius: 999px;
+  padding: 3px 8px;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.pr-nest-bar-wrap.nest-hit {
+  border-color: #EF4444;
+  box-shadow: 0 0 12px rgba(239, 68, 68, 0.85);
+}
+
+.pr-nest-icon {
+  font-size: 14px;
+}
+
+.pr-nest-track {
+  flex: 1;
+  height: 12px;
+  background: #44403C;
+  border-radius: 999px;
+  overflow: hidden;
+}
+
+.pr-nest-fill {
+  height: 100%;
+  transition: width 0.12s linear;
+}
+
+.pr-nest-num {
+  color: #FEF3C7;
+  font-size: 12px;
+  font-weight: 900;
+  min-width: 34px;
+  text-align: right;
+}
+
+.pr-boss-bar-wrap {
+  width: min(260px, 38vw);
+  background: #450A0A;
+  border: 3px solid #F97316;
+  border-radius: 12px;
+  padding: 4px 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.pr-boss-label {
+  color: #FED7AA;
+  font-size: 11px;
+  font-weight: 900;
+  text-align: center;
+}
+
+.pr-boss-track {
+  height: 9px;
+  background: #1C1917;
+  border-radius: 999px;
+  overflow: hidden;
+}
+
+.pr-boss-fill {
+  height: 100%;
+  background: linear-gradient(90deg, #EF4444, #F97316, #FACC15);
+}
+
+.pr-rescue-toast {
+  align-self: center;
+  background: #FEF3C7;
+  color: #78350F;
+  border: 4px solid #F59E0B;
+  border-radius: 999px;
+  padding: 8px 20px;
+  font-size: 18px;
+  font-weight: 900;
+  box-shadow: 0 6px 0 #78350F;
+}
+
+/* Bottom-Right Tactile Action Buttons */
+.pr-action-cluster {
+  align-self: flex-end;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 12px;
+  pointer-events: auto;
+}
+
+.pr-action-row {
+  display: flex;
+  align-items: flex-end;
+  gap: 14px;
+}
+
+.pr-action-btn {
+  position: relative;
+  overflow: hidden;
+  border-radius: 999px;
+  font-family: inherit;
+  font-weight: 900;
+  color: #FFFBEB;
+  cursor: pointer;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 1px;
+  padding: 0;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+.pr-action-btn:active:not(:disabled) {
+  transform: translateY(3px);
+}
+
+.pr-action-emoji {
+  font-size: 24px;
+  line-height: 1;
+}
+
+.pr-action-label {
+  font-size: 11px;
+  font-weight: 900;
+  letter-spacing: 0.04em;
+}
+
+.pr-dash-btn {
+  width: 76px;
+  height: 76px;
+  background: #F97316;
+  border: 3px solid #9A3412;
+  box-shadow: 0 6px 0 #7C2D12;
+}
+
+.pr-dash-btn.ready {
+  box-shadow: 0 6px 0 #7C2D12, 0 0 14px rgba(250, 204, 21, 0.55);
+}
+
+.pr-rally-btn {
+  width: 68px;
+  height: 68px;
+  background: #0EA5E9;
+  border: 3px solid #0369A1;
+  box-shadow: 0 5px 0 #075985;
+}
+
+.pr-horn-btn {
+  width: 80px;
+  height: 80px;
+  background: #22C55E;
+  border: 3px solid #15803D;
+  box-shadow: 0 6px 0 #14532D;
+  animation: prHornPulse 1.3s ease-in-out infinite;
+}
+
+@keyframes prHornPulse {
+  0%, 100% {
+    transform: scale(1);
+  }
+  50% {
+    transform: scale(1.07);
+  }
+}
+
+.pr-action-btn.cooling {
+  opacity: 0.78;
+  cursor: default;
+}
+
+.pr-cd-overlay {
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  background: rgba(15, 23, 42, 0.68);
+  color: #FEF08A;
+  font-size: 18px;
+  font-weight: 900;
+  display: grid;
+  place-items: center;
+}
+
+/* Compact iPhone landscape tuning */
+@media (max-height: 460px), (max-width: 840px) {
+  .pillar-tab {
+    min-height: 42px;
+    font-size: 14px;
+  }
+
+  .valley-card {
+    min-height: 140px;
+    padding: 10px 12px;
+  }
+
+  .valley-card-title {
+    font-size: 16px;
+  }
+
+  .pr-dash-btn {
+    width: 60px;
+    height: 60px;
+  }
+
+  .pr-rally-btn {
+    width: 54px;
+    height: 54px;
+  }
+
+  .pr-horn-btn {
+    width: 64px;
+    height: 64px;
+  }
+
+  .pr-action-emoji {
+    font-size: 20px;
+  }
+}

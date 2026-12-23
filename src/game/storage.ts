@@ -1,10 +1,12 @@
 import { HATS, HAT_ORDER } from './data/hats';
 import { MAP_ORDER } from './data/maps';
-import type { CampaignMapId, GameMode, HatId, SaveData } from './types';
+import type { CampaignMapId, GameMode, HatId, SaveData, ValleyId } from './types';
 
 export const STORAGE_KEY = 'dino-nest-defense:v1:save';
+export const VALLEY_ORDER: ValleyId[] = ['clover_valley', 'twin_bridge_basin', 'crater_fortress'];
 
 const VALID_MAP_IDS = new Set<string>(MAP_ORDER);
+const VALID_VALLEY_IDS = new Set<string>(VALLEY_ORDER);
 const VALID_HAT_IDS = new Set<string>(HAT_ORDER);
 const DATE_KEY_RE = /^\d{4}-\d{2}-\d{2}$/;
 
@@ -29,6 +31,12 @@ export function createDefaultSave(): SaveData {
     muted: false,
     bestEndlessWave: { sunny: 0, volcano: 0 },
     dailyBestWave: { date: '', sunny: 0, volcano: 0 },
+    packRushStars: {
+      clover_valley: 0,
+      twin_bridge_basin: 0,
+      crater_fortress: 0,
+    },
+    packRushSunnyCleared: [],
   };
 }
 
@@ -55,6 +63,26 @@ export function sanitizeSaveData(raw: unknown): SaveData {
       }
     }
     base.sunnyCleared = Array.from(seen);
+  }
+
+  if (obj.packRushStars && typeof obj.packRushStars === 'object') {
+    const rawPrStars = obj.packRushStars as Record<string, unknown>;
+    for (const valleyId of VALLEY_ORDER) {
+      const val = rawPrStars[valleyId];
+      if (typeof val === 'number' && Number.isFinite(val)) {
+        base.packRushStars[valleyId] = Math.max(0, Math.min(3, Math.floor(val)));
+      }
+    }
+  }
+
+  if (Array.isArray(obj.packRushSunnyCleared)) {
+    const seen = new Set<ValleyId>();
+    for (const entry of obj.packRushSunnyCleared) {
+      if (typeof entry === 'string' && VALID_VALLEY_IDS.has(entry)) {
+        seen.add(entry as ValleyId);
+      }
+    }
+    base.packRushSunnyCleared = Array.from(seen);
   }
 
   const hatSet = new Set<HatId>();
@@ -140,8 +168,35 @@ export function recordEndlessWave(
   });
 }
 
+export function recordPackRushResult(
+  save: SaveData,
+  valleyId: ValleyId,
+  mode: GameMode,
+  stars: number,
+): SaveData {
+  const packRushStars = { ...save.packRushStars };
+  const packRushSunnyCleared = [...save.packRushSunnyCleared];
+
+  if (mode === 'volcano') {
+    const clamped = Math.max(0, Math.min(3, Math.floor(stars)));
+    packRushStars[valleyId] = Math.max(packRushStars[valleyId] ?? 0, clamped);
+  } else if (!packRushSunnyCleared.includes(valleyId)) {
+    packRushSunnyCleared.push(valleyId);
+  }
+
+  return sanitizeSaveData({
+    ...save,
+    packRushStars,
+    packRushSunnyCleared,
+  });
+}
+
 export function getTotalStars(save: SaveData): number {
   return MAP_ORDER.reduce((sum, mapId) => sum + (save.stars[mapId] ?? 0), 0);
+}
+
+export function getPackRushTotalStars(save: SaveData): number {
+  return VALLEY_ORDER.reduce((sum, valleyId) => sum + (save.packRushStars[valleyId] ?? 0), 0);
 }
 
 export function computeUnlockedHats(save: SaveData): HatId[] {

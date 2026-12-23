@@ -1,6 +1,7 @@
 export type GameMode = 'sunny' | 'volcano';
 export type GamePhase = 'TITLE' | 'MAP_SELECT' | 'PLAYING' | 'PAUSED' | 'VICTORY' | 'DEFEAT';
 export type CampaignMapId = 'jungle_river' | 'tar_pit_canyon' | 'volcano_peak';
+export type ValleyId = 'clover_valley' | 'twin_bridge_basin' | 'crater_fortress';
 export type MapId = CampaignMapId | 'endless';
 export type MapTheme = 'jungle' | 'canyon' | 'volcano' | 'ice_age' | 'dino_swamp';
 export type TowerId = 'raptor' | 'dilopho' | 'ankylo' | 'ptero' | 'stego' | 'brachio';
@@ -315,4 +316,6 @@ export interface SaveData {
   muted: boolean;
   bestEndlessWave: { sunny: number; volcano: number };
   dailyBestWave: { date: string; sunny: number; volcano: number };
+  packRushStars: Record<ValleyId, number>;
+  packRushSunnyCleared: ValleyId[];
 }

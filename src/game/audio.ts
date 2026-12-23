@@ -388,4 +388,127 @@ export class SoundEngine {
         this.playBuild();
     }
   }
+
+  playCoinTick(step: number): void {
+    const ctx = this.ready();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    // Rising woodblock tick from C5 (523Hz) to G5 (784Hz) as coins drain into a pad.
+    const ratio = Math.min(1, Math.max(0, step / 12));
+    const freq = 523.25 + ratio * (783.99 - 523.25);
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    osc.type = 'triangle';
+    osc.frequency.setValueAtTime(freq, now);
+    osc.frequency.exponentialRampToValueAtTime(freq * 1.12, now + 0.04);
+    gain.gain.setValueAtTime(0.09, now);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.055);
+    osc.connect(gain).connect(ctx.destination);
+    osc.start(now);
+    osc.stop(now + 0.06);
+  }
+
+  playBuildPop(): void {
+    const ctx = this.ready();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    const thump = ctx.createOscillator();
+    const thumpGain = ctx.createGain();
+    thump.type = 'sine';
+    thump.frequency.setValueAtTime(160, now);
+    thump.frequency.exponentialRampToValueAtTime(55, now + 0.14);
+    thumpGain.gain.setValueAtTime(0.18, now);
+    thumpGain.gain.exponentialRampToValueAtTime(0.001, now + 0.16);
+    thump.connect(thumpGain).connect(ctx.destination);
+    thump.start(now);
+    thump.stop(now + 0.17);
+
+    const chime = ctx.createOscillator();
+    const chimeGain = ctx.createGain();
+    chime.type = 'triangle';
+    chime.frequency.setValueAtTime(587.33, now + 0.04);
+    chime.frequency.exponentialRampToValueAtTime(880, now + 0.16);
+    chimeGain.gain.setValueAtTime(0.11, now + 0.04);
+    chimeGain.gain.exponentialRampToValueAtTime(0.001, now + 0.19);
+    chime.connect(chimeGain).connect(ctx.destination);
+    chime.start(now + 0.04);
+    chime.stop(now + 0.2);
+  }
+
+  playBattleHorn(): void {
+    const ctx = this.ready();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    const filter = ctx.createBiquadFilter();
+    filter.type = 'lowpass';
+    filter.frequency.setValueAtTime(920, now);
+    filter.frequency.exponentialRampToValueAtTime(520, now + 0.55);
+    const master = ctx.createGain();
+    master.gain.setValueAtTime(0.001, now);
+    master.gain.linearRampToValueAtTime(0.18, now + 0.06);
+    master.gain.exponentialRampToValueAtTime(0.001, now + 0.6);
+    filter.connect(master).connect(ctx.destination);
+
+    [196.0, 293.66].forEach((freq) => {
+      const osc = ctx.createOscillator();
+      osc.type = 'sawtooth';
+      osc.frequency.setValueAtTime(freq * 0.96, now);
+      osc.frequency.linearRampToValueAtTime(freq, now + 0.08);
+      osc.connect(filter);
+      osc.start(now);
+      osc.stop(now + 0.62);
+    });
+  }
+
+  playRallyWhistle(): void {
+    const ctx = this.ready();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    [
+      { f1: 740, f2: 1080, t: 0, d: 0.12 },
+      { f1: 920, f2: 1380, t: 0.13, d: 0.16 },
+    ].forEach(({ f1, f2, t, d }) => {
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(f1, now + t);
+      osc.frequency.exponentialRampToValueAtTime(f2, now + t + d);
+      gain.gain.setValueAtTime(0.12, now + t);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + t + d + 0.02);
+      osc.connect(gain).connect(ctx.destination);
+      osc.start(now + t);
+      osc.stop(now + t + d + 0.03);
+    });
+  }
+
+  playDinoDash(): void {
+    const ctx = this.ready();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    osc.type = 'triangle';
+    osc.frequency.setValueAtTime(420, now);
+    osc.frequency.exponentialRampToValueAtTime(110, now + 0.18);
+    gain.gain.setValueAtTime(0.16, now);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.2);
+    osc.connect(gain).connect(ctx.destination);
+    osc.start(now);
+    osc.stop(now + 0.21);
+
+    if (this.noiseBuffer) {
+      const src = ctx.createBufferSource();
+      src.buffer = this.noiseBuffer;
+      const filter = ctx.createBiquadFilter();
+      filter.type = 'bandpass';
+      filter.frequency.setValueAtTime(1200, now);
+      filter.frequency.exponentialRampToValueAtTime(360, now + 0.16);
+      const nGain = ctx.createGain();
+      nGain.gain.setValueAtTime(0.13, now);
+      nGain.gain.exponentialRampToValueAtTime(0.001, now + 0.18);
+      src.connect(filter).connect(nGain).connect(ctx.destination);
+      src.start(now);
+      src.stop(now + 0.19);
+    }
+  }
 }
