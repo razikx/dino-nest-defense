@@ -20,6 +20,8 @@ import {
   RALLY_COOLDOWN,
   RALLY_DURATION,
   STEGO_SLOW_DURATION,
+  HERO_ATTACK_RANGE,
+  PAD_COSTS,
   STEGO_SLOW_FACTOR,
   WORLD_H,
   WORLD_W,
@@ -33,6 +35,7 @@ import { getHeroMagnetRadius } from '../src/game/packRush/hero';
 import { PACK_RUSH_VALLEYS } from '../src/game/packRush/maps';
 import { PackRushEngine } from '../src/game/packRush/packRushEngine';
 import { recordPackRushResult, sanitizeSaveData } from '../src/game/storage';
+import { clampOutpostPicker } from '../src/game/packRush/outpostPickerLayout';
 
 describe('Dino Pack Rush v3.1 — Spatial Hash, Flock & Barricade Leap', () => {
   it('separates 85+ invaders and 20+ rushing pack dinos cleanly with zero NaNs or out-of-bounds leaks', () => {
@@ -108,7 +111,9 @@ describe('Dino Pack Rush v3.1 — Step-to-Build, Nest Gating & Continuous Spawne
 
     engine.hero.x = pteroPad.x;
     engine.hero.y = pteroPad.y;
-    for (let i = 0; i < 42; i++) engine.step(FIXED_DT);
+    for (let i = 0; i < 14; i++) engine.step(FIXED_DT);
+    expect(engine.chooseOutpostKind(pteroPad.id, 'ptero_tower')).toBe(true);
+    for (let i = 0; i < 30; i++) engine.step(FIXED_DT);
     expect(pteroPad.paidCoins).toBeGreaterThanOrEqual(5);
     expect(pteroPad.paidCoins).toBeLessThanOrEqual(7);
     expect(pteroPad.status).toBe('EMPTY');
@@ -539,6 +544,7 @@ describe('Pack Rush polish — Pad Dwell Gate (no accidental coin drain)', () =>
 
     for (let i = 0; i < 4; i++) engine.step(FIXED_DT);
     expect(pad.dwellLocked).toBe(true);
+    expect(engine.chooseOutpostKind(pad.id, 'ptero_tower')).toBe(true);
 
     // Smooth 12 coins/sec drain after lock-in.
     for (let i = 0; i < 30; i++) engine.step(FIXED_DT);
@@ -549,5 +555,197 @@ describe('Pack Rush polish — Pad Dwell Gate (no accidental coin drain)', () =>
     expect(pad.status).toBe('BUILT');
     expect(pad.level).toBe(1);
     expect(engine.amber).toBe(35);
+  });
+});
+
+describe('Dino Pack Rush v3.3 — Flexible Outpost Picker', () => {
+  function setupOutpost(valley: 'clover_valley' | 'twin_bridge_basin' | 'crater_fortress' = 'clover_valley') {
+    const engine = new PackRushEngine();
+    engine.startValley(valley, 'volcano');
+    engine.amber = 60;
+    const pad = engine.pads.find((p) => p.isFlexibleOutpost && p.status === 'EMPTY')!;
+    engine.hero.x = pad.x;
+    engine.hero.y = pad.y;
+    return { engine, pad };
+  }
+
+  it('starts every small Outpost pad unchosen in handcrafted and procedural valleys, keeping nest/cave/barricade dedicated', () => {
+    for (const valley of ['clover_valley', 'twin_bridge_basin', 'crater_fortress'] as const) {
+      const engine = new PackRushEngine();
+      engine.startValley(valley, 'sunny');
+      const outposts = engine.pads.filter((p) => p.isFlexibleOutpost);
+      expect(outposts.length).toBeGreaterThan(0);
+      expect(outposts.every((p) => !p.outpostChosen)).toBe(true);
+      for (const p of engine.pads) {
+        if (p.kind === 'nest' || p.kind === 'cave' || p.kind === 'barricade') {
+          expect(p.isFlexibleOutpost).toBe(false);
+          expect(p.outpostChosen).toBe(true);
+        }
+      }
+    }
+    const endless = new PackRushEngine();
+    endless.startEndlessValley('volcano', { seed: 4242, biome: 'glacier', laneCount: 3 });
+    const proceduralOutposts = endless.pads.filter((p) => p.isFlexibleOutpost);
+    expect(proceduralOutposts.length).toBeGreaterThanOrEqual(6);
+    expect(proceduralOutposts.every((p) => !p.outpostChosen && p.level === 0)).toBe(true);
+  });
+
+  it('opens the pending picker after dwell without draining coins, and auto-closes when the Hero walks off', () => {
+    const { engine, pad } = setupOutpost();
+    expect(engine.getHudSnapshot().outpostPicker).toBeNull();
+
+    for (let i = 0; i < 8; i++) engine.step(FIXED_DT);
+    expect(engine.getHudSnapshot().outpostPicker).toBeNull();
+
+    for (let i = 0; i < 8; i++) engine.step(FIXED_DT);
+    const picker = engine.getHudSnapshot().outpostPicker;
+    expect(picker).not.toBeNull();
+    expect(picker!.padId).toBe(pad.id);
+    expect(Number.isFinite(picker!.screenX)).toBe(true);
+    expect(Number.isFinite(picker!.screenY)).toBe(true);
+    expect(picker!.amber).toBe(60);
+
+    for (let i = 0; i < 60; i++) engine.step(FIXED_DT);
+    expect(pad.paidCoins).toBe(0);
+    expect(engine.amber).toBe(60);
+    expect(pad.outpostChosen).toBe(false);
+
+    engine.hero.x = pad.x + 300;
+    engine.step(FIXED_DT);
+    expect(engine.getHudSnapshot().outpostPicker).toBeNull();
+  });
+
+  it('auto-closes the picker when the Hero starts Dino Dashing or the game pauses', () => {
+    const { engine } = setupOutpost();
+    for (let i = 0; i < 16; i++) engine.step(FIXED_DT);
+    expect(engine.getHudSnapshot().outpostPicker).not.toBeNull();
+    engine.togglePause();
+    expect(engine.getHudSnapshot().outpostPicker).toBeNull();
+    engine.togglePause();
+    engine.step(FIXED_DT);
+    expect(engine.getHudSnapshot().outpostPicker).not.toBeNull();
+
+    expect(engine.activateDinoDash()).toBe(true);
+    engine.step(FIXED_DT);
+    expect(engine.getHudSnapshot().outpostPicker).toBeNull();
+  });
+
+  for (const kind of ['ptero_tower', 'stego_slinger', 'berry_patch'] as const) {
+    it('choosing ' + kind + ' assigns the type, locks dwell, and drains coins to Lv.1; upgrades stay Step-to-Build', () => {
+      const { engine, pad } = setupOutpost();
+      for (let i = 0; i < 16; i++) engine.step(FIXED_DT);
+      expect(engine.getHudSnapshot().outpostPicker?.padId).toBe(pad.id);
+
+      const amberBefore = engine.amber;
+      expect(engine.chooseOutpostKind(pad.id, kind)).toBe(true);
+      expect(pad.kind).toBe(kind);
+      expect(pad.outpostChosen).toBe(true);
+      expect(pad.dwellLocked).toBe(true);
+      expect(engine.getHudSnapshot().outpostPicker).toBeNull();
+
+      let ticksToLv1 = 0;
+      while (pad.level < 1 && ticksToLv1 < 180) {
+        engine.step(FIXED_DT);
+        ticksToLv1++;
+      }
+      expect(pad.status).toBe('BUILT');
+      expect(pad.level).toBe(1);
+      expect(engine.amber).toBe(amberBefore - PAD_COSTS[kind][0]);
+
+      // Lv.2 upgrade: pure Step-to-Build, picker never reopens.
+      for (let i = 0; i < 420; i++) {
+        engine.step(FIXED_DT);
+        expect(engine.getHudSnapshot().outpostPicker).toBeNull();
+      }
+      expect(pad.level).toBeGreaterThanOrEqual(2);
+      expect(pad.kind).toBe(kind);
+      expect(engine.chooseOutpostKind(pad.id, 'berry_patch')).toBe(false);
+    });
+  }
+
+  it('rejects unaffordable choices and keeps the picker open', () => {
+    const { engine, pad } = setupOutpost();
+    engine.amber = 20;
+    for (let i = 0; i < 16; i++) engine.step(FIXED_DT);
+    expect(engine.chooseOutpostKind(pad.id, 'stego_slinger')).toBe(false);
+    expect(pad.outpostChosen).toBe(false);
+    expect(engine.getHudSnapshot().outpostPicker?.padId).toBe(pad.id);
+    expect(engine.chooseOutpostKind(pad.id, 'berry_patch')).toBe(true);
+  });
+
+  it('flags hasFlyingWarning when the current or upcoming wave includes Ash Bats', () => {
+    const engine = new PackRushEngine();
+    engine.startValley('clover_valley', 'volcano');
+    const waves = engine.valley.waves;
+    const firstBatWave = waves.findIndex((w) => w.groups.some((g) => g.invaderId === 'ash_bat'));
+    expect(firstBatWave).toBeGreaterThanOrEqual(0);
+    engine.director.waveIndex = firstBatWave;
+    expect(engine.hasFlyingInCurrentOrNextWave()).toBe(true);
+    const noBat = waves.findIndex((w) => !w.groups.some((g) => g.invaderId === 'ash_bat'));
+    engine.director.waveIndex = noBat;
+    expect(engine.hasFlyingInCurrentOrNextWave()).toBe(false);
+  });
+
+  it('clamps the picker below the top HUD bar and inside the viewport on iPad and iPhone', () => {
+    const viewports = [
+      { w: 1024, h: 768 },
+      { w: 844, h: 390 },
+    ];
+    const anchors = [
+      { x: 0, y: 0 },
+      { x: 512, y: 80 },
+      { x: 1024, y: 384 },
+      { x: 844, y: 390 },
+      { x: -50, y: 900 },
+      { x: 420, y: 200 },
+    ];
+    for (const vp of viewports) {
+      for (const a of anchors) {
+        const box = clampOutpostPicker({
+          screenX: a.x,
+          screenY: a.y,
+          padScreenRadius: 20,
+          viewportW: vp.w,
+          viewportH: vp.h,
+        });
+        expect(box.top).toBeGreaterThanOrEqual(76);
+        expect(box.left).toBeGreaterThanOrEqual(12);
+        expect(box.left + box.width).toBeLessThanOrEqual(vp.w - 12);
+        expect(box.top + box.height).toBeLessThanOrEqual(vp.h - 12);
+      }
+    }
+  });
+});
+
+describe('Dino Pack Rush v3.3 — 1.5x Alpha Hero Attack Range', () => {
+  function heroHit(invaderId: 'tar_blob' | 'ash_bat', dist: number): boolean {
+    const engine = new PackRushEngine();
+    engine.startValley('clover_valley', 'volcano');
+    engine.hero.x = 700;
+    engine.hero.y = 450;
+    const inv = engine.spawnInvader(invaderId, 0, 700 + dist, 450)!;
+    inv.moveSpeed = 0;
+    const hpBefore = inv.hp;
+    for (let i = 0; i < 40; i++) {
+      inv.x = 700 + dist;
+      inv.y = 450;
+      inv.moveSpeed = 0;
+      engine.hero.x = 700;
+      engine.hero.y = 450;
+      engine.step(FIXED_DT);
+      if (inv.hp < hpBefore || !inv.alive) return true;
+    }
+    return false;
+  }
+
+  it('sets HERO_ATTACK_RANGE to 145', () => {
+    expect(HERO_ATTACK_RANGE).toBe(145);
+  });
+
+  it('hits both ground invaders and flying Ash Bats at 140px but not at 160px', () => {
+    expect(heroHit('tar_blob', 140)).toBe(true);
+    expect(heroHit('ash_bat', 140)).toBe(true);
+    expect(heroHit('tar_blob', 160)).toBe(false);
+    expect(heroHit('ash_bat', 160)).toBe(false);
   });
 });

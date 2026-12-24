@@ -15,6 +15,9 @@ import {
 } from './boosts';
 import {
   applyIronBarricadesBoost,
+  assignOutpostChoice,
+  isOutpostChoiceKind,
+  isUnchosenOutpost,
   getNestPad,
   runWaveClearRebuildAndPayday,
   spawnSpawnerBurst,
@@ -35,6 +38,8 @@ import {
   HERO_HOLD_RALLY_TIME,
   MAX_ACTIVE_COINS,
   MAX_ACTIVE_INVADERS,
+  PAD_COSTS,
+  PAD_TRIGGER_BUFFER,
   PAYDAY_MAGNET_DURATION,
   RALLY_COOLDOWN,
   STEGO_SLOW_DURATION,
@@ -59,6 +64,8 @@ import type {
   BoostStacks,
   BossBoostId,
   BuildPadState,
+  OutpostChoiceKind,
+  OutpostPickerSnapshot,
   CoinArcEntity,
   CoinEntity,
   HeroState,
@@ -295,6 +302,7 @@ export class PackRushEngine {
     this.valleySeed = valleySeed;
     this.beatBestWave = false;
     this.pendingBoostChoices = [];
+    this.outpostPickerPadId = null;
     this.boostStacks = createEmptyBoostStacks();
     this.currentEndlessWaveSpec = null;
 
@@ -715,6 +723,12 @@ export class PackRushEngine {
         this.spawnCoinArc(this.hero.x, this.hero.y - 10, pad.x, pad.y);
         this.audio.playCoinTick(stepIdx);
       },
+      onDwellLocked: (pad) => {
+        if (isUnchosenOutpost(pad) && this.outpostPickerPadId !== pad.id) {
+          this.outpostPickerPadId = pad.id;
+          this.emitHud();
+        }
+      },
       onPadCompleted: (pad) => {
         this.stats.buildingsBuilt += 1;
         this.audio.playBuildPop();
@@ -726,6 +740,8 @@ export class PackRushEngine {
         this.emitHud();
       },
     }, barricadeHpMult);
+
+    this.syncOutpostPicker();
 
     // 3. Continuous Main Nest & Dino Cave soldier spawning during Siege waves
     updateContinuousSpawners(
@@ -1765,6 +1781,74 @@ export class PackRushEngine {
     });
   }
 
+
+  private outpostPickerPadId: string | null = null;
+
+  /** Closes the Outpost picker when the Hero leaves, dashes, goes down, or a modal/pause takes over. */
+  private syncOutpostPicker(): void {
+    if (this.outpostPickerPadId === null) return;
+    if (!this.isOutpostPickerStillValid()) {
+      this.outpostPickerPadId = null;
+      this.emitHud();
+    }
+  }
+
+  private isOutpostPickerStillValid(): boolean {
+    if (this.outpostPickerPadId === null) return false;
+    if (this.gamePhase !== 'PLAYING' || this.pendingBoostChoices.length > 0) return false;
+    const hero = this.hero;
+    if (hero.respawnTimer > 0 || hero.dizzyTimer > 0 || hero.dashTimer > 0) return false;
+    const pad = this.pads.find((p) => p.id === this.outpostPickerPadId);
+    if (!pad || !isUnchosenOutpost(pad) || !pad.dwellLocked) return false;
+    const triggerR = pad.radius + PAD_TRIGGER_BUFFER;
+    const dx = hero.x - pad.x;
+    const dy = hero.y - pad.y;
+    return dx * dx + dy * dy <= triggerR * triggerR;
+  }
+
+  /** True when the current (Siege) or upcoming (Prep/Payday) wave includes flying Ash Bats. */
+  hasFlyingInCurrentOrNextWave(): boolean {
+    const endless = this.getUpcomingWaveSpec();
+    const wave =
+      this.director.phase === 'SIEGE' && this.currentEndlessWaveSpec
+        ? this.currentEndlessWaveSpec.wave
+        : endless
+          ? endless.wave
+          : (this.valley.waves[this.director.waveIndex] ?? null);
+    if (wave && wave.groups.some((g) => g.invaderId === 'ash_bat' && g.count > 0)) return true;
+    return this.invaders.some((inv) => inv.alive && inv.flying);
+  }
+
+  private getOutpostPickerSnapshot(): OutpostPickerSnapshot | null {
+    if (!this.isOutpostPickerStillValid()) return null;
+    const pad = this.pads.find((p) => p.id === this.outpostPickerPadId)!;
+    const cam = this.renderer.camera;
+    return {
+      padId: pad.id,
+      screenX: cam.offsetX + pad.x * cam.scale,
+      screenY: cam.offsetY + pad.y * cam.scale,
+      padScreenRadius: pad.radius * cam.scale,
+      viewportW: cam.cssW,
+      viewportH: cam.cssH,
+      amber: this.amber,
+      hasFlyingWarning: this.hasFlyingInCurrentOrNextWave(),
+    };
+  }
+
+  /** Outpost picker tap: assigns the chosen tower and starts the 12/s Step-to-Build stream. */
+  chooseOutpostKind(padId: string, kind: OutpostChoiceKind): boolean {
+    if (!isOutpostChoiceKind(kind)) return false;
+    if (this.outpostPickerPadId !== padId || !this.isOutpostPickerStillValid()) return false;
+    const pad = this.pads.find((p) => p.id === padId);
+    if (!pad || this.amber < PAD_COSTS[kind][0]) return false;
+    assignOutpostChoice(pad, kind);
+    this.outpostPickerPadId = null;
+    this.audio.playBuildPop();
+    this.spawnRing(pad.x, pad.y, 8, pad.radius + 14, '#38BDF8', 0.35);
+    this.emitHud();
+    return true;
+  }
+
   getHudSnapshot(): PackRushHudSnapshot {
     const nestPad = getNestPad(this.pads);
     let bossHp = 0;
@@ -1816,6 +1900,7 @@ export class PackRushEngine {
       bestEndlessWave: this.bestEndlessWave,
       beatBestWave: this.beatBestWave,
       pendingBoostChoices: this.pendingBoostChoices.slice(),
+      outpostPicker: this.getOutpostPickerSnapshot(),
       boostStacks: { ...this.boostStacks },
       stats: {
         crittersPopped: this.stats.crittersPopped,

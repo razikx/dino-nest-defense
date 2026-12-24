@@ -815,14 +815,8 @@ export function drawMiniValleyPreview(
     } else {
       ctx.beginPath();
       ctx.arc(px, py, pad.kind === 'cave' ? 3.8 : 3, 0, Math.PI * 2);
-      ctx.fillStyle =
-        pad.kind === 'cave'
-          ? '#F97316'
-          : pad.kind === 'ptero_tower'
-            ? '#38BDF8'
-            : pad.kind === 'berry_patch'
-              ? '#FACC15'
-              : '#A855F7';
+      // Caves keep their orange marker; all flexible Outposts share one clean neutral dot.
+      ctx.fillStyle = pad.kind === 'cave' ? '#F97316' : '#FFFBEB';
       ctx.fill();
       ctx.strokeStyle = '#1C1917';
       ctx.lineWidth = 1;

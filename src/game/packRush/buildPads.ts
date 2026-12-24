@@ -10,6 +10,7 @@ import {
   HERO_TIER_STATS,
   MAX_ACTIVE_PACK_UNITS,
   NEST_SPAWN_CONFIG,
+  OUTPOST_MIN_COST,
   PAD_COSTS,
   PAD_MAX_HP,
   PAD_RADIUS,
@@ -26,6 +27,7 @@ import type {
   PackUnit,
   SiegePhase,
   SwarmInvader,
+  OutpostChoiceKind,
   ValleyDef,
 } from './types';
 
@@ -62,12 +64,24 @@ export function createInitialPads(valley: ValleyDef): BuildPadState[] {
       respawnTimers: [],
       dwellTimer: 0,
       dwellLocked: false,
+      isFlexibleOutpost: isOutpostChoiceKind(def.kind),
+      outpostChosen: !isOutpostChoiceKind(def.kind),
     };
   });
 }
 
+export function isOutpostChoiceKind(kind: string): kind is OutpostChoiceKind {
+  return kind === 'ptero_tower' || kind === 'stego_slinger' || kind === 'berry_patch';
+}
+
+/** True for an unlocked flexible Outpost plot still waiting for the player's tower choice. */
+export function isUnchosenOutpost(pad: BuildPadState): boolean {
+  return pad.isFlexibleOutpost && !pad.outpostChosen && pad.level === 0 && pad.status === 'EMPTY';
+}
+
 export function getNextPadCost(pad: BuildPadState): number | null {
   if (pad.status === 'LOCKED' || pad.status === 'DESTROYED') return null;
+  if (isUnchosenOutpost(pad)) return OUTPOST_MIN_COST;
   if (pad.level === 0) return PAD_COSTS[pad.kind][0];
   if (pad.level === 1) return PAD_COSTS[pad.kind][1];
   if (pad.level === 2) return PAD_COSTS[pad.kind][2];
@@ -283,6 +297,8 @@ export interface StepToBuildCallbacks {
   spendOneAmber: () => boolean;
   onCoinDrain: (pad: BuildPadState, stepIndex: number) => void;
   onPadCompleted: (pad: BuildPadState) => void;
+  /** Fired each tick a pad is dwell-locked (used to open the Outpost picker promptly). */
+  onDwellLocked?: (pad: BuildPadState) => void;
 }
 
 function resetPadDwell(pad: BuildPadState): void {
@@ -339,6 +355,13 @@ export function updateStepToBuild(
       pad.dwellTimer += dt;
       if (pad.dwellTimer + 1e-9 < requiredDwell) continue;
       pad.dwellLocked = true;
+    }
+    callbacks.onDwellLocked?.(pad);
+
+    // Unchosen Outpost: dwell lock opens the 3-choice picker; no coins drain until a choice is made.
+    if (isUnchosenOutpost(pad)) {
+      pad.drainAccumulator = 0;
+      continue;
     }
 
     if (callbacks.getAmber() <= 0) {
@@ -558,4 +581,15 @@ function findClosestInvader(
   if (prioritizeAir && bestAir) return bestAir;
   if (bestGround && bestAir) return bestGroundDist <= bestAirDist ? bestGround : bestAir;
   return bestAir ?? bestGround;
+}
+
+/** Assigns the picked tower to an unchosen Outpost plot and locks dwell so coins drain right away. */
+export function assignOutpostChoice(pad: BuildPadState, kind: OutpostChoiceKind): void {
+  pad.kind = kind;
+  pad.outpostChosen = true;
+  pad.radius = PAD_RADIUS[kind];
+  pad.paidCoins = 0;
+  pad.drainAccumulator = 0;
+  pad.drainTickCount = 0;
+  pad.dwellLocked = true;
 }

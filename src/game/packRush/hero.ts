@@ -292,18 +292,18 @@ export function updateHero(
   resolveValleyObstacles(hero, valley, false);
   checkFriendlyBarricadeLeap(hero, pads);
 
-  // Auto-attack nearest invader within HERO_ATTACK_RANGE
+  // Auto-attack nearest invader (ground or flying Ash Bat) within HERO_ATTACK_RANGE.
   if (hero.attackCooldown <= 0) {
     let best: SwarmInvader | null = null;
-    let bestDistSq = HERO_ATTACK_RANGE * HERO_ATTACK_RANGE;
+    let bestDistSq = Infinity;
+    const rangeSq = HERO_ATTACK_RANGE * HERO_ATTACK_RANGE;
     for (let i = 0; i < invaders.length; i++) {
       const inv = invaders[i];
       if (!inv.alive) continue;
       const dx = inv.x - hero.x;
       const dy = inv.y - hero.y;
       const dSq = dx * dx + dy * dy;
-      const reach = HERO_ATTACK_RANGE + inv.radius;
-      if (dSq <= reach * reach && dSq < bestDistSq + inv.radius * inv.radius) {
+      if (dSq <= rangeSq && dSq < bestDistSq) {
         bestDistSq = dSq;
         best = inv;
       }

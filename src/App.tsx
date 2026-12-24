@@ -473,6 +473,9 @@ export function App() {
           onBattleHorn={() => packRef.current?.triggerBattleHorn()}
           onDinoDash={() => packRef.current?.activateDinoDash()}
           onRallyWhistle={() => packRef.current?.activateRallyWhistle()}
+          onChooseOutpost={(padId, kind) => {
+            packRef.current?.chooseOutpostKind(padId, kind);
+          }}
         />
       )}
 

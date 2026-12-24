@@ -1,6 +1,8 @@
 import type { GameMode, HatId, PackRushValleyId, Vec2 } from '../types';
 
 export type PadKind = 'nest' | 'cave' | 'ptero_tower' | 'stego_slinger' | 'barricade' | 'berry_patch';
+/** The 3 tower choices offered by a flexible Outpost Pad. */
+export type OutpostChoiceKind = 'ptero_tower' | 'stego_slinger' | 'berry_patch';
 export type PadStatus = 'LOCKED' | 'EMPTY' | 'BUILT' | 'DESTROYED';
 export type SiegePhase = 'PREP' | 'SIEGE' | 'PAYDAY';
 export type PackRushGamePhase = 'PLAYING' | 'PAUSED' | 'VICTORY' | 'DEFEAT';
@@ -201,6 +203,10 @@ export interface BuildPadState {
   respawnTimers: number[];
   dwellTimer: number;
   dwellLocked: boolean;
+  /** Small Outpost plot that lets the player pick Ptero / Stego / Berry on first build. */
+  isFlexibleOutpost: boolean;
+  /** False while a flexible Outpost plot is still unchosen (shows generic builder rune). */
+  outpostChosen: boolean;
 }
 
 export interface CoinEntity {
@@ -334,10 +340,23 @@ export interface PackRushHudSnapshot {
   beatBestWave: boolean;
   pendingBoostChoices: BossBoostId[];
   boostStacks: BoostStacks;
+  outpostPicker: OutpostPickerSnapshot | null;
   stats: {
     crittersPopped: number;
     coinsCollected: number;
     buildingsBuilt: number;
     nestHpPercent: number;
   };
+}
+
+export interface OutpostPickerSnapshot {
+  padId: string;
+  /** Pad center in canvas CSS pixels (camera offset + scale applied). */
+  screenX: number;
+  screenY: number;
+  padScreenRadius: number;
+  viewportW: number;
+  viewportH: number;
+  amber: number;
+  hasFlyingWarning: boolean;
 }

@@ -15,7 +15,11 @@ const bootGuard = {
 export default defineConfig({
   base: '/dino-nest-defense/',
   plugins: [react(), bootGuard],
-  build: { target: ['es2019', 'safari13'] },
+  build: {
+    target: ['es2019', 'safari13'],
+    // Keep the React vendor chunk separate so app code stays under the 500 kB chunk warning.
+    rollupOptions: { output: { manualChunks: { react: ['react', 'react-dom'] } } },
+  },
   test: {
     environment: 'node',
     include: ['tests/**/*.test.ts'],

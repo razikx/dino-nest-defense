@@ -1,5 +1,6 @@
 import { BOSS_BOOST_META, BOSS_BOOST_ORDER } from '../game/packRush/boosts';
-import type { PackRushHudSnapshot } from '../game/packRush/types';
+import type { OutpostChoiceKind, PackRushHudSnapshot } from '../game/packRush/types';
+import { PackRushOutpostPicker } from './PackRushOutpostPicker';
 
 interface PackRushHUDProps {
   hud: PackRushHudSnapshot;
@@ -10,6 +11,7 @@ interface PackRushHUDProps {
   onBattleHorn: () => void;
   onDinoDash: () => void;
   onRallyWhistle: () => void;
+  onChooseOutpost: (padId: string, kind: OutpostChoiceKind) => void;
 }
 
 export function PackRushHUD({
@@ -21,6 +23,7 @@ export function PackRushHUD({
   onBattleHorn,
   onDinoDash,
   onRallyWhistle,
+  onChooseOutpost,
 }: PackRushHUDProps) {
   const nestRatio = hud.nestMaxHp > 0 ? Math.max(0, Math.min(1, hud.nestHp / hud.nestMaxHp)) : 0;
   const nestBarColor = nestRatio > 0.5 ? '#22C55E' : nestRatio > 0.25 ? '#FACC15' : '#EF4444';
@@ -187,6 +190,11 @@ export function PackRushHUD({
           </button>
         </div>
       </div>
+
+      {/* v3.3 Flexible Outpost 3-choice picker */}
+      {hud.outpostPicker && hud.gamePhase === 'PLAYING' && !hasBoostModal && (
+        <PackRushOutpostPicker picker={hud.outpostPicker} onChoose={onChooseOutpost} />
+      )}
 
       {/* Sunny Stampede Mama T-Rex Rescue Banner */}
       {hud.rescueBannerTimer > 0 && (

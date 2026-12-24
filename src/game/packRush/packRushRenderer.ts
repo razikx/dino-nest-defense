@@ -3,6 +3,7 @@ import { drawAmberGem, drawCritter, drawSillyHat } from '../drawCharacters';
 import type { GameMode, HatId, Vec2 } from '../types';
 import {
   BARRICADE_LEAP_DURATION,
+  HERO_ATTACK_RANGE,
   PAD_CALLOUT_RADIUS,
   PAD_DWELL_MOVING,
   PAD_DWELL_STOPPED,
@@ -12,7 +13,7 @@ import {
   WORLD_H,
   WORLD_W,
 } from './constants';
-import { getNextPadCost, getRemainingPadCost } from './buildPads';
+import { getNextPadCost, getRemainingPadCost, isUnchosenOutpost } from './buildPads';
 import type {
   BuildPadState,
   CoinArcEntity,
@@ -477,7 +478,11 @@ export class PackRushRenderer {
         ctx.stroke();
         ctx.setLineDash([]);
 
-        this.drawGroundRune(ctx, pad.kind, pad.radius);
+        if (isUnchosenOutpost(pad)) {
+          this.drawOutpostBuilderRune(ctx, pad.radius);
+        } else {
+          this.drawGroundRune(ctx, pad.kind, pad.radius);
+        }
       } else {
         // Build pop-in (0.4 -> 1.15 -> 1.0) or Spawn burst bounce (1.0 -> 1.12 -> 1.0)
         let popScale = 1;
@@ -573,7 +578,8 @@ export class PackRushRenderer {
 
       // Cost pill for Empty or Upgradeable pads
       if (remaining !== null) {
-        const label = pad.status === 'EMPTY' ? `${remaining}` : `⬆ ${remaining}`;
+        const label =
+          pad.status === 'EMPTY' ? (isUnchosenOutpost(pad) ? `${remaining}+` : `${remaining}`) : `⬆ ${remaining}`;
         const bg = affordable ? '#78350F' : 'rgba(68, 64, 60, 0.85)';
         const fg = affordable ? '#FEF08A' : '#E7E5E4';
         this.drawCostPill(ctx, 0, pad.radius + 6, label, bg, fg, true);
@@ -581,6 +587,34 @@ export class PackRushRenderer {
 
       ctx.restore();
     }
+  }
+
+
+  /** Generic unchosen Outpost rune: hammer + 3 builder dots. */
+  private drawOutpostBuilderRune(ctx: CanvasRenderingContext2D, r: number): void {
+    ctx.save();
+    ctx.fillStyle = '#FFFBEB';
+    ctx.strokeStyle = '#451A03';
+    ctx.lineWidth = 2;
+    // Hammer handle + head
+    ctx.save();
+    ctx.rotate(-Math.PI / 4);
+    drawRoundRect(ctx, -2.5, -4, 5, 20, 2);
+    ctx.fill();
+    ctx.stroke();
+    drawRoundRect(ctx, -11, -12, 22, 9, 3);
+    ctx.fill();
+    ctx.stroke();
+    ctx.restore();
+    // 3 builder dots along the bottom
+    ctx.fillStyle = '#FACC15';
+    for (const dx of [-9, 0, 9]) {
+      ctx.beginPath();
+      ctx.arc(dx, r * 0.62, 2.6, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+    }
+    ctx.restore();
   }
 
   private drawGroundRune(ctx: CanvasRenderingContext2D, kind: BuildPadState['kind'], r: number): void {
@@ -1005,6 +1039,32 @@ export class PackRushRenderer {
 
   private drawAlphaHero(ctx: CanvasRenderingContext2D, state: PackRushRenderState): void {
     const { hero, nestLevel, equippedHat, mode, time } = state;
+
+    // Subtle dashed attack-range ring (brightens on swings or when an Ash Bat is in range)
+    if (hero.respawnTimer <= 0) {
+      let batInRange = false;
+      const rangeSq = HERO_ATTACK_RANGE * HERO_ATTACK_RANGE;
+      for (let i = 0; i < state.invaders.length; i++) {
+        const inv = state.invaders[i];
+        if (!inv.alive || !inv.flying) continue;
+        const dx = inv.x - hero.x;
+        const dy = inv.y - hero.y;
+        if (dx * dx + dy * dy <= rangeSq) {
+          batInRange = true;
+          break;
+        }
+      }
+      const alert = hero.attackFlashTimer > 0 || batInRange;
+      ctx.save();
+      ctx.beginPath();
+      ctx.arc(hero.x, hero.y, HERO_ATTACK_RANGE, 0, Math.PI * 2);
+      ctx.setLineDash([9, 7]);
+      ctx.lineWidth = alert ? 2.5 : 2;
+      ctx.strokeStyle = alert ? 'rgba(255, 251, 235, 0.38)' : 'rgba(255, 251, 235, 0.18)';
+      ctx.stroke();
+      ctx.setLineDash([]);
+      ctx.restore();
+    }
 
     // Payday 2x Magnet Aura Ring
     if (hero.paydayMagnetTimer > 0) {
@@ -1518,6 +1578,9 @@ export class PackRushRenderer {
     }
     if (pad.status === 'DESTROYED') {
       return { title: 'Auto-Rebuilds', cue: 'Next Wave' };
+    }
+    if (isUnchosenOutpost(pad)) {
+      return { title: 'Outpost Pad', cue: 'Choose Tower' };
     }
 
     const nextLv = pad.level < 3 ? pad.level + 1 : 3;
