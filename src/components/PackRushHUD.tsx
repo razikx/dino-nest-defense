@@ -1,3 +1,4 @@
+import { STAGE_TWIST_META } from '../game/campaign/continents';
 import { BOSS_BOOST_META, BOSS_BOOST_ORDER } from '../game/packRush/boosts';
 import type { OutpostChoiceKind, PackRushHudSnapshot } from '../game/packRush/types';
 import { PackRushOutpostPicker } from './PackRushOutpostPicker';
@@ -99,6 +100,31 @@ export function PackRushHUD({
 
         {/* Top-Center: Phase/Wave Pill + Golden Egg Nest HP + Boss HP */}
         <div className="pr-hud-center">
+          {hud.campaignLevel && !hud.isEndless && (
+            <div
+              className={
+                hud.campaignLevel.levelNumber === 100
+                  ? 'campaign-hud-pill finale'
+                  : 'campaign-hud-pill'
+              }
+              style={{
+                borderColor:
+                  hud.campaignLevel.twist !== 'none'
+                    ? STAGE_TWIST_META[hud.campaignLevel.twist].accentColor
+                    : '#D97706',
+              }}
+            >
+              <span className="tabular-num">Lv. {hud.campaignLevel.levelNumber}</span>
+              {hud.campaignLevel.levelNumber === 100 ? (
+                <span>• 👑 Finale</span>
+              ) : hud.campaignLevel.twist !== 'none' ? (
+                <span>
+                  • {STAGE_TWIST_META[hud.campaignLevel.twist].icon}{' '}
+                  {STAGE_TWIST_META[hud.campaignLevel.twist].shortLabel}
+                </span>
+              ) : null}
+            </div>
+          )}
           <div className="pr-wave-row">
             <div
               className={[

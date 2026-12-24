@@ -1,3 +1,4 @@
+import { STAGE_TWIST_META } from '../game/campaign/continents';
 import type { HudSnapshot } from '../game/types';
 import { PortraitCanvas } from './PortraitCanvas';
 
@@ -67,6 +68,31 @@ export function GameHUD({
         </div>
 
         <div className="hud-center-stack">
+          {hud.campaignLevel && !hud.isEndless && (
+            <div
+              className={
+                hud.campaignLevel.levelNumber === 100
+                  ? 'campaign-hud-pill finale'
+                  : 'campaign-hud-pill'
+              }
+              style={{
+                borderColor:
+                  hud.campaignLevel.twist !== 'none'
+                    ? STAGE_TWIST_META[hud.campaignLevel.twist].accentColor
+                    : '#D97706',
+              }}
+            >
+              <span className="tabular-num">Lv. {hud.campaignLevel.levelNumber}</span>
+              {hud.campaignLevel.levelNumber === 100 ? (
+                <span>• 👑 Finale</span>
+              ) : hud.campaignLevel.twist !== 'none' ? (
+                <span>
+                  • {STAGE_TWIST_META[hud.campaignLevel.twist].icon}{' '}
+                  {STAGE_TWIST_META[hud.campaignLevel.twist].shortLabel}
+                </span>
+              ) : null}
+            </div>
+          )}
           <div className="hud-wave-row">
             <div className={hud.isEndless ? 'wave-pill endless' : 'wave-pill'}>
               <span className="tabular-num">

@@ -7,10 +7,12 @@ import { bakePath, samplePath } from './path';
 import { ObjectPool } from './pool';
 import { generateProceduralMap, getLocalDateKey } from './proceduralMap';
 import { CanvasRenderer } from './renderer';
-import { computeUnlockedHats, loadSaveData, persistSaveData, recordEndlessWave } from './storage';
+import { getClassicCampaignLevel } from './campaign/campaignGenerator';
+import { computeUnlockedHats, loadSaveData, persistSaveData, recordCampaignLevelClear, recordEndlessWave } from './storage';
 import type {
   AmberGemEntity,
   BakedPath,
+  CampaignLevelMeta,
   CampaignMapId,
   EnemyEntity,
   EnemyId,
@@ -134,6 +136,10 @@ export class GameSimulation {
   eggLossPulse = 0;
   amberBounce = 0;
 
+  campaignLevel: CampaignLevelMeta | null = null;
+  private campaignHpMult = 1;
+  private campaignSpeedMult = 1;
+  private campaignAmberMult = 1;
   isEndless = false;
   isDailyExpedition = false;
   expeditionSeed: number | null = null;
@@ -358,6 +364,10 @@ export class GameSimulation {
   }
 
   startMap(mapId: CampaignMapId, mode: GameMode): void {
+    this.campaignLevel = null;
+    this.campaignHpMult = 1;
+    this.campaignSpeedMult = 1;
+    this.campaignAmberMult = 1;
     this.mapId = mapId;
     this.mode = mode;
     this.map = MAPS[mapId];
@@ -370,8 +380,30 @@ export class GameSimulation {
     this.emitHud(true);
   }
 
+  startCampaignLevel(continentId: string, levelNumber: number, mode: GameMode): void {
+    const level = getClassicCampaignLevel(continentId, levelNumber);
+    this.campaignLevel = level.meta;
+    this.campaignHpMult = level.hpMultiplier;
+    this.campaignSpeedMult = level.speedMultiplier;
+    this.campaignAmberMult = level.amberBonusMultiplier;
+    this.mapId = level.mapDef.id;
+    this.mode = mode;
+    this.map = level.mapDef;
+    this.isEndless = false;
+    this.isDailyExpedition = false;
+    this.expeditionSeed = level.meta.seed;
+    this.beatBestWave = false;
+    this.initialBestEndlessWave = 0;
+    this.resetRunState(mode);
+    this.emitHud(true);
+  }
+
   startEndless(mode: GameMode, seed: number, isDaily: boolean, themeOverride?: MapTheme): void {
     const normalizedSeed = (seed >>> 0) || 1;
+    this.campaignLevel = null;
+    this.campaignHpMult = 1;
+    this.campaignSpeedMult = 1;
+    this.campaignAmberMult = 1;
     this.mapId = 'endless';
     this.mode = mode;
     this.map = generateProceduralMap(normalizedSeed, themeOverride);
@@ -404,9 +436,9 @@ export class GameSimulation {
       return {
         waveNumber: index + 1,
         wave: this.map.waves[index],
-        hpMultiplier: 1,
-        speedMultiplier: 1,
-        rewardMultiplier: 1,
+        hpMultiplier: this.campaignHpMult,
+        speedMultiplier: this.campaignSpeedMult,
+        rewardMultiplier: this.campaignAmberMult,
       };
     }
     return generateEndlessWave(index + 1, this.bakedPaths.length, this.expeditionSeed ?? 1337);
@@ -841,21 +873,35 @@ export class GameSimulation {
       sunnyCleared: [...this.save.sunnyCleared],
     };
 
-    if (this.mapId !== 'endless') {
-      if (this.mode === 'volcano') {
-        this.starsEarned = computeVolcanoStars(this.eggs, this.maxEggs);
-        nextSave.stars[this.mapId] = Math.max(nextSave.stars[this.mapId] ?? 0, this.starsEarned);
-      } else {
-        this.starsEarned = 0;
-        if (!nextSave.sunnyCleared.includes(this.mapId)) {
-          nextSave.sunnyCleared.push(this.mapId);
+    if (this.campaignLevel) {
+      this.starsEarned =
+        this.mode === 'volcano' ? computeVolcanoStars(this.eggs, this.maxEggs) : 0;
+      const res = recordCampaignLevelClear(
+        this.save,
+        'classic',
+        this.campaignLevel.continentId,
+        this.campaignLevel.levelNumber,
+        this.starsEarned,
+      );
+      this.newlyUnlockedHats = res.newlyUnlockedHats;
+      this.save = persistSaveData(res.save);
+    } else {
+      if (this.mapId !== 'endless') {
+        if (this.mode === 'volcano') {
+          this.starsEarned = computeVolcanoStars(this.eggs, this.maxEggs);
+          nextSave.stars[this.mapId] = Math.max(nextSave.stars[this.mapId] ?? 0, this.starsEarned);
+        } else {
+          this.starsEarned = 0;
+          if (!nextSave.sunnyCleared.includes(this.mapId)) {
+            nextSave.sunnyCleared.push(this.mapId);
+          }
         }
       }
-    }
 
-    nextSave.unlockedHats = computeUnlockedHats(nextSave);
-    this.newlyUnlockedHats = nextSave.unlockedHats.filter((h) => !prevHats.has(h));
-    this.save = persistSaveData(nextSave);
+      nextSave.unlockedHats = computeUnlockedHats(nextSave);
+      this.newlyUnlockedHats = nextSave.unlockedHats.filter((h) => !prevHats.has(h));
+      this.save = persistSaveData(nextSave);
+    }
 
     this.audio.playFanfare();
     this.emitHud(true);
@@ -1641,6 +1687,7 @@ export class GameSimulation {
       rescueBannerTimer: Math.round(this.rescueBannerTimer * 10) / 10,
       eggLossPulse: this.eggLossPulse > 0 ? 1 : 0,
       amberBounce: this.amberBounce > 0 ? 1 : 0,
+      campaignLevel: this.campaignLevel,
       isEndless: this.isEndless,
       isDailyExpedition: this.isDailyExpedition,
       expeditionSeed: this.expeditionSeed,

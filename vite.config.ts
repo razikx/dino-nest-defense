@@ -17,8 +17,24 @@ export default defineConfig({
   plugins: [react(), bootGuard],
   build: {
     target: ['es2019', 'safari13'],
-    // Keep the React vendor chunk separate so app code stays under the 500 kB chunk warning.
-    rollupOptions: { output: { manualChunks: { react: ['react', 'react-dom'] } } },
+    // Split vendor and pure Canvas 2D renderer modules into acyclic same-origin chunks well under 500 kB.
+    rollupOptions: {
+      output: {
+        manualChunks(id) {
+          if (id.includes('node_modules/react') || id.includes('node_modules/react-dom')) {
+            return 'react';
+          }
+          if (
+            id.includes('/src/game/renderer.ts') ||
+            id.includes('/src/game/drawCharacters.ts') ||
+            id.includes('/src/game/packRush/packRushRenderer.ts')
+          ) {
+            return 'renderers';
+          }
+          return undefined;
+        },
+      },
+    },
   },
   test: {
     environment: 'node',

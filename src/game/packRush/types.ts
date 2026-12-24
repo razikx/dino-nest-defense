@@ -1,4 +1,4 @@
-import type { GameMode, HatId, PackRushValleyId, Vec2 } from '../types';
+import type { CampaignLevelMeta, GameMode, HatId, PackRushValleyId, Vec2 } from '../types';
 
 export type PadKind = 'nest' | 'cave' | 'ptero_tower' | 'stego_slinger' | 'barricade' | 'berry_patch';
 /** The 3 tower choices offered by a flexible Outpost Pad. */
@@ -333,6 +333,8 @@ export interface PackRushHudSnapshot {
   paydayTimer: number;
   starsEarned: number;
   equippedHat: HatId | null;
+  campaignLevel: CampaignLevelMeta | null;
+  newlyUnlockedHats: HatId[];
   isEndless: boolean;
   isDailyValley: boolean;
   valleySeed: number | null;

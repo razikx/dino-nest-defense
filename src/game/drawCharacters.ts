@@ -182,6 +182,264 @@ export function drawSillyHat(
     ctx.arc(-r * 0.28, 0, r * 0.08, 0, Math.PI * 2);
     ctx.arc(r * 0.28, 0, r * 0.08, 0, Math.PI * 2);
     ctx.fill();
+  } else if (hatId === 'explorer_pith') {
+    // Wide curved safari brim
+    ctx.beginPath();
+    ctx.ellipse(0, r * 0.1, r * 0.72, r * 0.18, 0, 0, Math.PI * 2);
+    ctx.fillStyle = '#B59B72';
+    ctx.fill();
+    ctx.lineWidth = lw;
+    ctx.strokeStyle = '#78350F';
+    ctx.stroke();
+
+    // Domed khaki-tan crown
+    ctx.beginPath();
+    ctx.arc(0, r * 0.06, r * 0.5, Math.PI, 0);
+    ctx.closePath();
+    ctx.fillStyle = '#D6C29F';
+    ctx.fill();
+    ctx.lineWidth = lw;
+    ctx.strokeStyle = '#78350F';
+    ctx.stroke();
+
+    // Olive safari band + brass buckle
+    ctx.fillStyle = '#4D7C0F';
+    ctx.fillRect(-r * 0.5, -r * 0.06, r * 1.0, r * 0.16);
+    ctx.strokeStyle = '#365314';
+    ctx.lineWidth = lw * 0.7;
+    ctx.strokeRect(-r * 0.5, -r * 0.06, r * 1.0, r * 0.16);
+
+    ctx.fillStyle = '#FACC15';
+    ctx.fillRect(-r * 0.12, -r * 0.08, r * 0.24, r * 0.2);
+    ctx.strokeStyle = '#78350F';
+    ctx.strokeRect(-r * 0.12, -r * 0.08, r * 0.24, r * 0.2);
+  } else if (hatId === 'jungle_leaf') {
+    // Woven emerald-vine circlet
+    ctx.beginPath();
+    ctx.ellipse(0, r * 0.06, r * 0.56, r * 0.16, 0, 0, Math.PI * 2);
+    ctx.fillStyle = '#15803D';
+    ctx.fill();
+    ctx.lineWidth = lw;
+    ctx.strokeStyle = '#14532D';
+    ctx.stroke();
+
+    // 5 radiating tropical leaves
+    const leafAngles = [-0.95, -0.45, 0, 0.45, 0.95];
+    for (let i = 0; i < leafAngles.length; i++) {
+      const ang = leafAngles[i];
+      ctx.save();
+      ctx.translate(Math.sin(ang) * r * 0.36, -r * 0.04);
+      ctx.rotate(ang);
+      ctx.beginPath();
+      ctx.ellipse(0, -r * 0.28, r * 0.15, r * 0.3, 0, 0, Math.PI * 2);
+      ctx.fillStyle = i % 2 === 0 ? '#22C55E' : '#4ADE80';
+      ctx.fill();
+      ctx.lineWidth = lw * 0.8;
+      ctx.strokeStyle = '#14532D';
+      ctx.stroke();
+      ctx.restore();
+    }
+
+    // Hibiscus pink flower tucked on the left
+    const fx = -r * 0.38;
+    const fy = -r * 0.08;
+    ctx.fillStyle = '#F472B6';
+    for (let p = 0; p < 5; p++) {
+      const a = (p * Math.PI * 2) / 5;
+      ctx.beginPath();
+      ctx.arc(fx + Math.cos(a) * r * 0.11, fy + Math.sin(a) * r * 0.11, r * 0.09, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.fillStyle = '#FEF08A';
+    ctx.beginPath();
+    ctx.arc(fx, fy, r * 0.075, 0, Math.PI * 2);
+    ctx.fill();
+  } else if (hatId === 'swamp_frog') {
+    // Plush lime-green frog hood dome
+    ctx.beginPath();
+    ctx.arc(0, r * 0.1, r * 0.56, Math.PI, 0);
+    ctx.closePath();
+    ctx.fillStyle = '#65A30D';
+    ctx.fill();
+    ctx.lineWidth = lw;
+    ctx.strokeStyle = '#365314';
+    ctx.stroke();
+
+    // Soft highlight crescent
+    ctx.beginPath();
+    ctx.ellipse(0, -r * 0.18, r * 0.34, r * 0.14, 0, 0, Math.PI * 2);
+    ctx.fillStyle = '#84CC16';
+    ctx.fill();
+
+    // Two big cute protruding frog eyes
+    for (const side of [-1, 1]) {
+      const ex = side * r * 0.28;
+      const ey = -r * 0.42;
+      ctx.beginPath();
+      ctx.arc(ex, ey, r * 0.2, 0, Math.PI * 2);
+      ctx.fillStyle = '#65A30D';
+      ctx.fill();
+      ctx.lineWidth = lw * 0.85;
+      ctx.strokeStyle = '#365314';
+      ctx.stroke();
+
+      ctx.beginPath();
+      ctx.arc(ex, ey, r * 0.13, 0, Math.PI * 2);
+      ctx.fillStyle = '#FFFFFF';
+      ctx.fill();
+
+      ctx.beginPath();
+      ctx.arc(ex + side * r * 0.02, ey, r * 0.07, 0, Math.PI * 2);
+      ctx.fillStyle = '#1C1917';
+      ctx.fill();
+    }
+
+    // Rosy cheeks
+    ctx.fillStyle = '#FB7185';
+    ctx.beginPath();
+    ctx.ellipse(-r * 0.32, r * 0.0, r * 0.09, r * 0.06, 0, 0, Math.PI * 2);
+    ctx.ellipse(r * 0.32, r * 0.0, r * 0.09, r * 0.06, 0, 0, Math.PI * 2);
+    ctx.fill();
+  } else if (hatId === 'glacier_beanie') {
+    // Sky-blue knit dome
+    ctx.beginPath();
+    ctx.arc(0, r * 0.08, r * 0.52, Math.PI, 0);
+    ctx.closePath();
+    ctx.fillStyle = '#0284C7';
+    ctx.fill();
+    ctx.lineWidth = lw;
+    ctx.strokeStyle = '#0C4A6E';
+    ctx.stroke();
+
+    // Chevron stripe
+    ctx.beginPath();
+    ctx.moveTo(-r * 0.44, -r * 0.12);
+    ctx.lineTo(-r * 0.22, -r * 0.28);
+    ctx.lineTo(0, -r * 0.12);
+    ctx.lineTo(r * 0.22, -r * 0.28);
+    ctx.lineTo(r * 0.44, -r * 0.12);
+    ctx.lineWidth = Math.max(2, r * 0.11);
+    ctx.strokeStyle = '#38BDF8';
+    ctx.stroke();
+
+    // Folded ice-white cuff with vertical stitch ticks
+    drawRoundRect(ctx, -r * 0.56, -r * 0.05, r * 1.12, r * 0.22, r * 0.08);
+    ctx.fillStyle = '#E0F2FE';
+    ctx.fill();
+    ctx.lineWidth = lw * 0.85;
+    ctx.strokeStyle = '#0C4A6E';
+    ctx.stroke();
+
+    ctx.strokeStyle = '#7DD3FC';
+    ctx.lineWidth = Math.max(1.2, r * 0.05);
+    for (let sx = -0.38; sx <= 0.38; sx += 0.19) {
+      ctx.beginPath();
+      ctx.moveTo(sx * r, -r * 0.02);
+      ctx.lineTo(sx * r, r * 0.14);
+      ctx.stroke();
+    }
+
+    // Fluffy white snow pom-pom
+    ctx.beginPath();
+    ctx.arc(0, -r * 0.5, r * 0.18, 0, Math.PI * 2);
+    ctx.fillStyle = '#F8FAFC';
+    ctx.fill();
+    ctx.lineWidth = lw * 0.8;
+    ctx.strokeStyle = '#0284C7';
+    ctx.stroke();
+  } else if (hatId === 'volcano_visor') {
+    // Swept fiery crimson/gold plume
+    ctx.beginPath();
+    ctx.moveTo(-r * 0.08, -r * 0.42);
+    ctx.quadraticCurveTo(r * 0.18, -r * 0.88, r * 0.58, -r * 0.52);
+    ctx.quadraticCurveTo(r * 0.26, -r * 0.54, r * 0.12, -r * 0.34);
+    ctx.closePath();
+    ctx.fillStyle = '#EF4444';
+    ctx.fill();
+    ctx.lineWidth = lw * 0.8;
+    ctx.strokeStyle = '#7F1D1D';
+    ctx.stroke();
+
+    ctx.beginPath();
+    ctx.moveTo(0, -r * 0.42);
+    ctx.quadraticCurveTo(r * 0.16, -r * 0.72, r * 0.4, -r * 0.52);
+    ctx.quadraticCurveTo(r * 0.18, -r * 0.48, r * 0.08, -r * 0.36);
+    ctx.closePath();
+    ctx.fillStyle = '#FACC15';
+    ctx.fill();
+
+    // Forged obsidian knight helm dome
+    ctx.beginPath();
+    ctx.arc(0, r * 0.12, r * 0.54, Math.PI, 0);
+    ctx.closePath();
+    ctx.fillStyle = '#334155';
+    ctx.fill();
+    ctx.lineWidth = lw;
+    ctx.strokeStyle = '#0F172A';
+    ctx.stroke();
+
+    // Visor band + glowing molten-lava eye slit
+    drawRoundRect(ctx, -r * 0.48, -r * 0.14, r * 0.96, r * 0.22, r * 0.06);
+    ctx.fillStyle = '#1E293B';
+    ctx.fill();
+    ctx.strokeStyle = '#0F172A';
+    ctx.lineWidth = lw * 0.75;
+    ctx.stroke();
+
+    const glowGrad = ctx.createLinearGradient(-r * 0.34, 0, r * 0.34, 0);
+    glowGrad.addColorStop(0, '#F97316');
+    glowGrad.addColorStop(0.5, '#FACC15');
+    glowGrad.addColorStop(1, '#F97316');
+    ctx.fillStyle = glowGrad;
+    ctx.fillRect(-r * 0.36, -r * 0.06, r * 0.72, r * 0.08);
+  } else if (hatId === 'pangaea_crown') {
+    const twinkle = 0.86 + Math.sin(time * 5.5) * 0.14;
+    // Soft golden twinkle halo
+    ctx.save();
+    ctx.globalAlpha = 0.26 * twinkle;
+    ctx.beginPath();
+    ctx.arc(0, -r * 0.22, r * 0.68, 0, Math.PI * 2);
+    ctx.fillStyle = '#FEF08A';
+    ctx.fill();
+    ctx.restore();
+
+    // Grand 5-point royal gold crown
+    ctx.beginPath();
+    ctx.moveTo(-r * 0.54, r * 0.14);
+    ctx.lineTo(-r * 0.6, -r * 0.36);
+    ctx.lineTo(-r * 0.34, -r * 0.12);
+    ctx.lineTo(-r * 0.24, -r * 0.52);
+    ctx.lineTo(-r * 0.1, -r * 0.16);
+    ctx.lineTo(0, -r * 0.66);
+    ctx.lineTo(r * 0.1, -r * 0.16);
+    ctx.lineTo(r * 0.24, -r * 0.52);
+    ctx.lineTo(r * 0.34, -r * 0.12);
+    ctx.lineTo(r * 0.6, -r * 0.36);
+    ctx.lineTo(r * 0.54, r * 0.14);
+    ctx.closePath();
+    ctx.fillStyle = '#FACC15';
+    ctx.fill();
+    ctx.lineWidth = lw;
+    ctx.strokeStyle = '#92400E';
+    ctx.stroke();
+
+    // Crown shine highlight
+    ctx.fillStyle = '#FEF08A';
+    ctx.fillRect(-r * 0.44, r * 0.02, r * 0.88, r * 0.07);
+
+    // 3 gleaming continent jewels (emerald, sapphire, ruby)
+    ctx.fillStyle = '#10B981';
+    ctx.beginPath();
+    ctx.arc(-r * 0.3, -r * 0.02, r * 0.09, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = '#38BDF8';
+    ctx.beginPath();
+    ctx.arc(0, -r * 0.06, r * 0.12 * twinkle, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = '#EF4444';
+    ctx.beginPath();
+    ctx.arc(r * 0.3, -r * 0.02, r * 0.09, 0, Math.PI * 2);
+    ctx.fill();
   }
   ctx.restore();
 }

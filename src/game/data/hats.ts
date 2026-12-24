@@ -6,6 +6,12 @@ export const HAT_ORDER: HatId[] = [
   'viking_helmet',
   'pirate_bandana',
   'golden_crown',
+  'explorer_pith',
+  'jungle_leaf',
+  'swamp_frog',
+  'glacier_beanie',
+  'volcano_visor',
+  'pangaea_crown',
 ];
 
 export const HATS: Record<HatId, HatDef> = {
@@ -41,5 +47,41 @@ export const HATS: Record<HatId, HatDef> = {
     name: 'Golden Crown',
     starThreshold: 9,
     unlockHint: '9★ Master',
+  },
+  explorer_pith: {
+    id: 'explorer_pith',
+    name: 'Dino Explorer Helmet',
+    campaignMilestoneLevel: 10,
+    unlockHint: 'Campaign Lv. 10',
+  },
+  jungle_leaf: {
+    id: 'jungle_leaf',
+    name: 'Jungle Leaf Crown',
+    campaignMilestoneLevel: 20,
+    unlockHint: 'Campaign Lv. 20',
+  },
+  swamp_frog: {
+    id: 'swamp_frog',
+    name: 'Swamp Frog Hat',
+    campaignMilestoneLevel: 40,
+    unlockHint: 'Campaign Lv. 40',
+  },
+  glacier_beanie: {
+    id: 'glacier_beanie',
+    name: 'Ice Age Beanie',
+    campaignMilestoneLevel: 60,
+    unlockHint: 'Campaign Lv. 60',
+  },
+  volcano_visor: {
+    id: 'volcano_visor',
+    name: 'Lava Knight Visor',
+    campaignMilestoneLevel: 80,
+    unlockHint: 'Campaign Lv. 80',
+  },
+  pangaea_crown: {
+    id: 'pangaea_crown',
+    name: 'Pangaea Golden Crown',
+    campaignMilestoneLevel: 100,
+    unlockHint: 'Campaign Lv. 100',
   },
 };

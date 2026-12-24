@@ -1,7 +1,8 @@
 import { SoundEngine } from '../audio';
 import { ObjectPool } from '../pool';
-import { loadSaveData, persistSaveData, recordPackRushEndlessWave, recordPackRushResult } from '../storage';
-import type { GameMode, SaveData, ValleyId } from '../types';
+import { getPackRushCampaignLevel } from '../campaign/campaignGenerator';
+import { loadSaveData, persistSaveData, recordCampaignLevelClear, recordPackRushEndlessWave, recordPackRushResult } from '../storage';
+import type { CampaignLevelMeta, GameMode, HatId, SaveData, ValleyId } from '../types';
 import {
   BOSS_BOOST_META,
   createEmptyBoostStacks,
@@ -94,6 +95,11 @@ export class PackRushEngine {
   rescueBannerTimer = 0;
   rallyStoneProgress = 0;
   starsEarned = 0;
+  campaignLevel: CampaignLevelMeta | null = null;
+  private campaignHpMult = 1;
+  private campaignSpeedMult = 1;
+  private campaignAmberMult = 1;
+  newlyUnlockedHats: HatId[] = [];
   isEndless = false;
   isDailyValley = false;
   valleySeed: number | null = null;
@@ -273,6 +279,16 @@ export class PackRushEngine {
     this.initRun(PACK_RUSH_VALLEYS[valleyId], mode, false, false, null);
   }
 
+  startCampaignLevel(continentId: string, levelNumber: number, mode: GameMode): void {
+    const level = getPackRushCampaignLevel(continentId, levelNumber);
+    this.initRun(level.valleyDef, mode, false, false, level.meta.seed);
+    this.campaignLevel = level.meta;
+    this.campaignHpMult = level.hpMultiplier;
+    this.campaignSpeedMult = level.speedMultiplier;
+    this.campaignAmberMult = level.amberBonusMultiplier;
+    this.emitHud();
+  }
+
   startEndlessValley(mode: GameMode, opts: ProceduralValleyOptions): void {
     const valley = generateProceduralValley(opts);
     this.initRun(valley, mode, true, Boolean(opts.isDaily), valley.seed ?? opts.seed);
@@ -296,6 +312,11 @@ export class PackRushEngine {
     this.nestHitFlash = 0;
     this.rescueBannerTimer = 0;
     this.rallyStoneProgress = 0;
+    this.campaignLevel = null;
+    this.campaignHpMult = 1;
+    this.campaignSpeedMult = 1;
+    this.campaignAmberMult = 1;
+    this.newlyUnlockedHats = [];
     this.starsEarned = 0;
     this.isEndless = isEndless;
     this.isDailyValley = isDailyValley;
@@ -815,7 +836,7 @@ export class PackRushEngine {
     this.audio.playFanfare();
     this.hero.paydayMagnetTimer = PAYDAY_MAGNET_DURATION;
 
-    const amberMult = getAmberFeverMultiplier(this.boostStacks.amber_fever);
+    const amberMult = getAmberFeverMultiplier(this.boostStacks.amber_fever) * this.campaignAmberMult;
     runWaveClearRebuildAndPayday(
       this.pads,
       this.packUnits,
@@ -853,7 +874,17 @@ export class PackRushEngine {
       this.vacuumAllCoins();
       this.gamePhase = 'VICTORY';
       this.starsEarned = this.mode === 'volcano' ? computeVolcanoStars(nestPad) : 3;
-      if (this.valley.id !== 'endless_valley') {
+      if (this.campaignLevel) {
+        const res = recordCampaignLevelClear(
+          this.save,
+          'packRush',
+          this.campaignLevel.continentId,
+          this.campaignLevel.levelNumber,
+          this.mode === 'volcano' ? this.starsEarned : 0,
+        );
+        this.newlyUnlockedHats = res.newlyUnlockedHats;
+        this.save = persistSaveData(res.save);
+      } else if (this.valley.id !== 'endless_valley') {
         this.save = persistSaveData(
           recordPackRushResult(this.save, this.valley.id, this.mode, this.starsEarned),
         );
@@ -874,6 +905,11 @@ export class PackRushEngine {
       inv.hp = inv.maxHp;
       inv.moveSpeed = Math.round(inv.moveSpeed * spec.speedMultiplier);
       inv.coinDrop = Math.max(1, Math.round(inv.coinDrop * spec.amberMultiplier));
+    } else if (!this.isEndless && this.campaignLevel) {
+      inv.maxHp = Math.max(10, Math.round(inv.maxHp * this.campaignHpMult));
+      inv.hp = inv.maxHp;
+      inv.moveSpeed = Math.round(inv.moveSpeed * this.campaignSpeedMult);
+      inv.coinDrop = Math.max(1, Math.round(inv.coinDrop * this.campaignAmberMult));
     }
     this.invaders.push(inv);
     return inv;
@@ -1894,6 +1930,8 @@ export class PackRushEngine {
       paydayTimer: this.director.paydayTimer,
       starsEarned: this.starsEarned,
       equippedHat: this.save.equippedHat,
+      campaignLevel: this.campaignLevel,
+      newlyUnlockedHats: this.newlyUnlockedHats.slice(),
       isEndless: this.isEndless,
       isDailyValley: this.isDailyValley,
       valleySeed: this.valleySeed,

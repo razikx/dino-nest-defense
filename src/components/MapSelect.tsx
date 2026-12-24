@@ -1,5 +1,4 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { MAPS, MAP_ORDER } from '../game/data/maps';
 import {
   BIOME_META,
   BIOME_ORDER,
@@ -10,14 +9,14 @@ import {
   getLocalDateKey,
 } from '../game/proceduralMap';
 import { getTotalStars } from '../game/storage';
-import type { CampaignMapId, GameMode, MapTheme, SaveData } from '../game/types';
-import { PortraitCanvas } from './PortraitCanvas';
+import type { GameMode, MapTheme, SaveData } from '../game/types';
+import { ContinentCampaignPanel } from './ContinentCampaignPanel';
 
 interface MapSelectProps {
   mode: GameMode;
   save: SaveData;
   onChangeMode: (mode: GameMode) => void;
-  onSelectMap: (mapId: CampaignMapId) => void;
+  onStartCampaignLevel: (continentId: string, levelNumber: number) => void;
   onStartEndless: (seed: number, isDaily: boolean, themeOverride?: MapTheme) => void;
   onBack: () => void;
   onOpenTrophyCave: () => void;
@@ -26,19 +25,20 @@ interface MapSelectProps {
 function formatShortLocalDate(): string {
   const d = new Date();
   const months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
-  return `${months[d.getMonth()]} ${d.getDate()}`;
+  return months[d.getMonth()] + ' ' + d.getDate();
 }
 
 export function MapSelect({
   mode,
   save,
   onChangeMode,
-  onSelectMap,
+  onStartCampaignLevel,
   onStartEndless,
   onBack,
   onOpenTrophyCave,
 }: MapSelectProps) {
   const totalStars = getTotalStars(save);
+  const [activeTab, setActiveTab] = useState<'campaign' | 'endless'>('campaign');
   const [expeditionType, setExpeditionType] = useState<'random' | 'daily'>('random');
   const [randomSeed, setRandomSeed] = useState<number>(() => createRandomSeed());
   const [themeOverride, setThemeOverride] = useState<MapTheme | undefined>(undefined);
@@ -66,6 +66,7 @@ export function MapSelect({
     : save.bestEndlessWave[mode];
 
   useEffect(() => {
+    if (activeTab !== 'endless') return;
     const canvas = previewRef.current;
     if (!canvas) return;
     const w = 160;
@@ -77,7 +78,7 @@ export function MapSelect({
     if (!ctx) return;
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     drawMiniMapPreview(ctx, previewMap, w, h);
-  }, [previewMap]);
+  }, [previewMap, activeTab]);
 
   const triggerPreviewPop = () => {
     setPopping(false);
@@ -125,155 +126,132 @@ export function MapSelect({
             className={mode === 'volcano' ? 'mode-tab active volcano' : 'mode-tab'}
             onClick={() => onChangeMode('volcano')}
           >
-            🌋 Volcano Siege
+            🌋 Volcano
           </button>
         </div>
 
-        <div className="map-top-right">
-          <div className="parchment-pill star-total-pill">★ {totalStars}/9</div>
-          <button
-            type="button"
-            className="wood-btn icon-btn"
-            onClick={onOpenTrophyCave}
-            aria-label="Open Trophy Cave"
-          >
-            <PortraitCanvas kind="hat" id="golden_crown" size={34} />
-          </button>
-        </div>
+        <button type="button" className="wood-btn pill-btn trophy-pill" onClick={onOpenTrophyCave}>
+          🏆 <span className="tabular-num">{totalStars}★</span>
+        </button>
       </div>
 
-      <div className="island-stage">
-        <svg className="island-trail-svg" viewBox="0 0 900 220" aria-hidden="true">
-          <path
-            d="M 150 120 Q 300 40 450 115 T 750 115"
-            fill="none"
-            stroke="#FEF3C7"
-            strokeWidth="10"
-            strokeDasharray="16 14"
-            strokeLinecap="round"
-          />
-        </svg>
+      {/* Zero-clutter 2-tab sub-switcher */}
+      <div className="campaign-sub-switcher" role="tablist" aria-label="Classic Defense Views">
+        <button
+          type="button"
+          role="tab"
+          aria-selected={activeTab === 'campaign'}
+          className={activeTab === 'campaign' ? 'sub-switch-tab active' : 'sub-switch-tab'}
+          onClick={() => setActiveTab('campaign')}
+        >
+          🗺️ Campaign (1–100)
+        </button>
+        <button
+          type="button"
+          role="tab"
+          aria-selected={activeTab === 'endless'}
+          className={activeTab === 'endless' ? 'sub-switch-tab active' : 'sub-switch-tab'}
+          onClick={() => setActiveTab('endless')}
+        >
+          ∞ Endless &amp; Daily
+        </button>
+      </div>
 
-        <div className="landmark-grid">
-          {MAP_ORDER.map((mapId, idx) => {
-            const def = MAPS[mapId];
-            const stars = save.stars[mapId] ?? 0;
-            const sunnyDone = save.sunnyCleared.includes(mapId);
-
-            return (
-              <button
-                key={mapId}
-                type="button"
-                className={`landmark-card theme-${def.theme}`}
-                onClick={() => onSelectMap(mapId)}
-              >
-                <div className="landmark-num">{idx + 1}</div>
-                <div className="landmark-icon">
-                  {def.theme === 'jungle' ? '🌉' : def.theme === 'canyon' ? '🫧' : '🌋'}
-                </div>
-                <div className="landmark-name">{def.name}</div>
-                <div className="landmark-sub">{def.subtitle}</div>
-
-                <div className="landmark-stars" aria-label={`${stars} of 3 stars`}>
-                  {[1, 2, 3].map((n) => (
-                    <span key={n} className={n <= stars ? 'star filled' : 'star'}>
-                      ★
-                    </span>
-                  ))}
-                </div>
-                {sunnyDone && <div className="sunny-clear-chip">☀ Sunny Clear</div>}
-              </button>
-            );
-          })}
-        </div>
-
-        <div className="endless-expedition-card" aria-label="Endless Expedition">
-          <button
-            type="button"
-            className={popping ? 'expedition-preview-btn pop' : 'expedition-preview-btn'}
-            onClick={handleLaunchEndless}
-            aria-label={`Start ${biomeMeta.name} Endless Expedition`}
-          >
-            <canvas
-              ref={previewRef}
-              className="expedition-preview-canvas"
-              width={160}
-              height={96}
-              aria-hidden="true"
-            />
-            <span
-              className="expedition-biome-badge"
-              style={{ background: biomeMeta.chipFill, borderColor: biomeMeta.chipBorder }}
-              title={biomeMeta.name}
-            >
-              {biomeMeta.icon}
-            </span>
-          </button>
-
-          <div className="expedition-controls">
-            <div className="expedition-title-row">
-              <span className="expedition-heading">∞ Endless Expedition</span>
-              <span className="expedition-biome-name">{biomeMeta.name}</span>
+      {activeTab === 'campaign' ? (
+        <ContinentCampaignPanel
+          campaignMode="classic"
+          difficultyMode={mode}
+          save={save}
+          onPlayLevel={onStartCampaignLevel}
+        />
+      ) : (
+        <div className="map-select-scroll">
+          <section className="expedition-card" aria-label="Endless Expedition">
+            <div className={popping ? 'expedition-preview-wrap popping' : 'expedition-preview-wrap'}>
+              <canvas
+                ref={previewRef}
+                width={160}
+                height={96}
+                className="expedition-preview-canvas"
+                aria-label="Procedural Expedition Map Preview"
+              />
+              <span className="biome-badge">
+                {biomeMeta.icon} {biomeMeta.name}
+              </span>
             </div>
 
-            <div className="expedition-tools-row">
-              <div className="expedition-seg" role="group" aria-label="Expedition Seed Mode">
-                <button
-                  type="button"
-                  className={!isDaily ? 'seg-btn active' : 'seg-btn'}
-                  onClick={() => setExpeditionType('random')}
-                >
-                  🎲 <span className="seg-label">Random</span>
-                </button>
-                <button
-                  type="button"
-                  className={isDaily ? 'seg-btn active' : 'seg-btn'}
-                  onClick={() => setExpeditionType('daily')}
-                >
-                  📅 <span className="seg-label">Daily</span>
-                </button>
+            <div className="expedition-body">
+              <div className="expedition-header-row">
+                <div>
+                  <h2 className="expedition-title">∞ Endless Expedition</h2>
+                  <p className="expedition-sub">
+                    {isDaily
+                      ? 'Today’s shared map (' + shortDate + ') — same trail for everyone!'
+                      : 'Fresh procedural trail every tap • Boss every 5 waves!'}
+                  </p>
+                </div>
+                <div className="expedition-best-pill tabular-num">
+                  🏆 {isDaily ? 'Today' : 'Best'}: Wave {bestWave}
+                </div>
               </div>
 
-              {!isDaily ? (
-                <>
+              <div className="expedition-controls">
+                <div className="expedition-type-toggle" role="group" aria-label="Expedition Type">
                   <button
                     type="button"
-                    className="shuffle-btn"
-                    onClick={handleShuffle}
-                    aria-label="Shuffle Random Map"
-                    title="Shuffle Map"
+                    className={!isDaily ? 'exp-tab active' : 'exp-tab'}
+                    onClick={() => {
+                      setExpeditionType('random');
+                      triggerPreviewPop();
+                    }}
                   >
-                    🔀
+                    🎲 Random
                   </button>
                   <button
                     type="button"
-                    className="theme-cycle-btn"
-                    onClick={handleCycleTheme}
-                    aria-label="Change Biome Theme"
-                    title={themeOverride ? `Biome: ${biomeMeta.name}` : 'Biome: Auto'}
+                    className={isDaily ? 'exp-tab active daily' : 'exp-tab'}
+                    onClick={() => {
+                      setExpeditionType('daily');
+                      triggerPreviewPop();
+                    }}
                   >
-                    {themeOverride ? biomeMeta.icon : '🌍'}
+                    📅 Daily ({shortDate})
                   </button>
-                </>
-              ) : (
-                <span className="daily-date-chip">{shortDate}</span>
-              )}
+                </div>
 
-              <div className="best-wave-pill tabular-num" aria-label={`Best Endless Wave ${bestWave}`}>
-                🏆 {bestWave > 0 ? `W${bestWave}` : '—'}
+                {!isDaily && (
+                  <div className="expedition-shuffle-group">
+                    <button
+                      type="button"
+                      className="wood-btn exp-small-btn"
+                      onClick={handleShuffle}
+                    >
+                      🎲 New Map
+                    </button>
+                    <button
+                      type="button"
+                      className="wood-btn exp-small-btn"
+                      onClick={handleCycleTheme}
+                      title="Pick or randomize biome"
+                    >
+                      {themeOverride ? BIOME_META[themeOverride].icon : '🌈'}{' '}
+                      {themeOverride ? BIOME_META[themeOverride].name.split(' ')[0] : 'Any Biome'}
+                    </button>
+                  </div>
+                )}
+
+                <button
+                  type="button"
+                  className="wood-btn exp-launch-btn"
+                  onClick={handleLaunchEndless}
+                >
+                  ▶ Play Endless
+                </button>
               </div>
             </div>
-          </div>
-
-          <button
-            type="button"
-            className="expedition-go-btn"
-            onClick={handleLaunchEndless}
-          >
-            ▶ GO!
-          </button>
+          </section>
         </div>
-      </div>
+      )}
     </div>
   );
 }

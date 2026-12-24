@@ -18,14 +18,12 @@ import type { PackRushHudSnapshot } from './game/packRush/types';
 import { createRandomSeed } from './game/proceduralMap';
 import { GameSimulation } from './game/simulation';
 import type {
-  CampaignMapId,
   GameMode,
   HatId,
   HudSnapshot,
   MapTheme,
   SaveData,
   TowerId,
-  ValleyId,
 } from './game/types';
 
 function checkPortraitPhone(): boolean {
@@ -183,12 +181,15 @@ export function App() {
     sim.setPhase('MAP_SELECT');
   }, []);
 
-  const handleSelectMap = useCallback((mapId: CampaignMapId) => {
-    const sim = simRef.current!;
-    sim.audio.unlock();
-    lastEndlessThemeRef.current = undefined;
-    sim.startMap(mapId, sim.mode);
-  }, []);
+  const handleStartClassicCampaign = useCallback(
+    (continentId: string, levelNumber: number) => {
+      const sim = simRef.current!;
+      sim.audio.unlock();
+      lastEndlessThemeRef.current = undefined;
+      sim.startCampaignLevel(continentId, levelNumber, sim.mode);
+    },
+    [],
+  );
 
   const handleStartEndless = useCallback(
     (seed: number, isDaily: boolean, themeOverride?: MapTheme) => {
@@ -200,13 +201,13 @@ export function App() {
     [],
   );
 
-  const handleSelectValley = useCallback(
-    (valleyId: ValleyId) => {
+  const handleStartPackRushCampaign = useCallback(
+    (continentId: string, levelNumber: number) => {
       const pack = packRef.current!;
       pack.audio.unlock();
       pack.syncSave(simRef.current!.save);
       lastPrEndlessOptsRef.current = null;
-      pack.startValley(valleyId, prMode);
+      pack.startCampaignLevel(continentId, levelNumber, prMode);
       setPrHud(pack.getHudSnapshot());
       setPrScreen('PLAYING');
     },
@@ -228,6 +229,15 @@ export function App() {
 
   const handleRestartPackRush = useCallback(() => {
     const pack = packRef.current!;
+    if (pack.campaignLevel && !pack.isEndless) {
+      pack.startCampaignLevel(
+        pack.campaignLevel.continentId,
+        pack.campaignLevel.levelNumber,
+        pack.mode,
+      );
+      setPrHud(pack.getHudSnapshot());
+      return;
+    }
     if (pack.valley.id === 'endless_valley' && lastPrEndlessOptsRef.current) {
       pack.startEndlessValley(pack.mode, lastPrEndlessOptsRef.current);
     } else if (pack.valley.id !== 'endless_valley') {
@@ -263,7 +273,13 @@ export function App() {
 
   const handleRestart = useCallback(() => {
     const sim = simRef.current!;
-    if (sim.mapId === 'endless' && sim.expeditionSeed !== null) {
+    if (sim.campaignLevel && !sim.isEndless) {
+      sim.startCampaignLevel(
+        sim.campaignLevel.continentId,
+        sim.campaignLevel.levelNumber,
+        sim.mode,
+      );
+    } else if (sim.mapId === 'endless' && sim.expeditionSeed !== null) {
       sim.startEndless(sim.mode, sim.expeditionSeed, sim.isDailyExpedition, lastEndlessThemeRef.current);
     } else if (sim.mapId !== 'endless') {
       sim.startMap(sim.mapId, sim.mode);
@@ -283,6 +299,9 @@ export function App() {
       sim.equipHat(hatId);
       sim.audio.playBuild();
       syncSaveFromSim();
+      if (packRef.current) {
+        setPrHud(packRef.current.getHudSnapshot());
+      }
     },
     [syncSaveFromSim],
   );
@@ -400,7 +419,7 @@ export function App() {
           mode={hud.mode}
           save={save}
           onChangeMode={handleChangeMode}
-          onSelectMap={handleSelectMap}
+          onStartCampaignLevel={handleStartClassicCampaign}
           onStartEndless={handleStartEndless}
           onBack={() => simRef.current?.setPhase('TITLE')}
           onOpenTrophyCave={() => setTrophyOpen(true)}
@@ -412,7 +431,7 @@ export function App() {
           mode={prMode}
           save={save}
           onChangeMode={setPrMode}
-          onSelectValley={handleSelectValley}
+          onStartCampaignLevel={handleStartPackRushCampaign}
           onStartEndlessValley={handleStartEndlessValley}
           onBack={() => {
             setPrScreen('NONE');
@@ -453,9 +472,14 @@ export function App() {
         (hud.phase === 'PAUSED' || hud.phase === 'VICTORY' || hud.phase === 'DEFEAT') && (
           <EndModal
             hud={hud}
+            equippedHat={save.equippedHat}
             onResume={() => simRef.current?.togglePause()}
             onRestart={handleRestart}
             onNextMap={(nextId) => simRef.current?.startMap(nextId, hud.mode)}
+            onNextCampaignLevel={(cid, lv) =>
+              simRef.current?.startCampaignLevel(cid, lv, hud.mode)
+            }
+            onEquipHat={(hatId) => handleEquipHat(hatId)}
             onContinueEndless={() => simRef.current?.continueIntoEndless()}
             onNewEndlessMap={handleNewEndlessMap}
             onMapSelect={() => simRef.current?.setPhase('MAP_SELECT')}
@@ -501,6 +525,11 @@ export function App() {
             lastPrEndlessOptsRef.current = null;
             packRef.current?.startValley(nextId, prHud.mode);
           }}
+          onNextCampaignLevel={(cid, lv) => {
+            lastPrEndlessOptsRef.current = null;
+            packRef.current?.startCampaignLevel(cid, lv, prHud.mode);
+          }}
+          onEquipHat={(hatId) => handleEquipHat(hatId)}
           onContinueEndless={() => {
             packRef.current?.continueIntoEndless();
           }}

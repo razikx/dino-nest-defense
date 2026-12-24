@@ -7,7 +7,55 @@ export type MapId = CampaignMapId | 'endless';
 export type MapTheme = 'jungle' | 'canyon' | 'volcano' | 'ice_age' | 'dino_swamp';
 export type TowerId = 'raptor' | 'dilopho' | 'ankylo' | 'ptero' | 'stego' | 'brachio';
 export type EnemyId = 'tar_blob' | 'ember_imp' | 'rock_beetle' | 'pebble_swarm' | 'ash_bat' | 'magma_golem';
-export type HatId = 'party_hat' | 'pixel_shades' | 'viking_helmet' | 'pirate_bandana' | 'golden_crown';
+export type HatId =
+  | 'party_hat'
+  | 'pixel_shades'
+  | 'viking_helmet'
+  | 'pirate_bandana'
+  | 'golden_crown'
+  | 'explorer_pith'
+  | 'jungle_leaf'
+  | 'swamp_frog'
+  | 'glacier_beanie'
+  | 'volcano_visor'
+  | 'pangaea_crown';
+export type CampaignMode = 'classic' | 'packRush';
+export type RegionBiome = 'sunny' | 'jungle' | 'swamp' | 'glacier' | 'volcano';
+export type StageTwistId =
+  | 'none'
+  | 'sky_raid'
+  | 'beetle_march'
+  | 'imp_stampede'
+  | 'amber_rush'
+  | 'boss_siege';
+export type BossTier = 'none' | 'mini' | 'region' | 'finale';
+
+export interface CampaignLevelMeta {
+  continentId: string;
+  mode: CampaignMode;
+  levelNumber: number;
+  name: string;
+  regionIndex: 0 | 1 | 2 | 3 | 4;
+  regionName: string;
+  biome: RegionBiome;
+  classicTheme: MapTheme;
+  twist: StageTwistId;
+  bossTier: BossTier;
+  waveCount: number;
+  handcraftedMapId?: CampaignMapId | ValleyId;
+  seed: number;
+}
+
+export interface ContinentProgress {
+  highestUnlocked: number;
+  stars: Record<string, number>;
+  cleared: Record<string, boolean>;
+}
+
+export interface CampaignProgressMap {
+  classic: Record<string, ContinentProgress>;
+  packRush: Record<string, ContinentProgress>;
+}
 export type TowerLevel = 1 | 2 | 3;
 
 export interface Vec2 {
@@ -65,7 +113,8 @@ export interface HatDef {
   id: HatId;
   name: string;
   sunnyMapUnlock?: CampaignMapId;
-  starThreshold: number;
+  starThreshold?: number;
+  campaignMilestoneLevel?: number;
   unlockHint: string;
 }
 
@@ -293,6 +342,7 @@ export interface HudSnapshot {
   rescueBannerTimer: number;
   eggLossPulse: number;
   amberBounce: number;
+  campaignLevel: CampaignLevelMeta | null;
   isEndless: boolean;
   isDailyExpedition: boolean;
   expeditionSeed: number | null;
@@ -321,4 +371,5 @@ export interface SaveData {
   packRushSunnyCleared: ValleyId[];
   packRushBestEndlessWave: number;
   packRushDailyBest: { date: string; wave: number } | null;
+  campaignProgress: CampaignProgressMap;
 }
