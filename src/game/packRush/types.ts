@@ -1,4 +1,4 @@
-import type { GameMode, HatId, ValleyId, Vec2 } from '../types';
+import type { GameMode, HatId, PackRushValleyId, Vec2 } from '../types';
 
 export type PadKind = 'nest' | 'cave' | 'ptero_tower' | 'stego_slinger' | 'barricade' | 'berry_patch';
 export type PadStatus = 'LOCKED' | 'EMPTY' | 'BUILT' | 'DESTROYED';
@@ -6,6 +6,16 @@ export type SiegePhase = 'PREP' | 'SIEGE' | 'PAYDAY';
 export type PackRushGamePhase = 'PLAYING' | 'PAUSED' | 'VICTORY' | 'DEFEAT';
 export type PackDinoKind = 'raptor' | 'trike' | 'rex';
 export type SwarmInvaderId = 'tar_blob' | 'ember_imp' | 'rock_beetle' | 'ash_bat' | 'magma_golem';
+export type PackRushBiome = 'sunny' | 'jungle' | 'volcano' | 'glacier' | 'swamp';
+export type ValleyPalette = 'clover' | 'basin' | 'crater' | 'glacier' | 'swamp';
+export type BossBoostId =
+  | 'turbo_spawns'
+  | 'mega_pop'
+  | 'iron_barricades'
+  | 'hyper_dash'
+  | 'super_towers'
+  | 'amber_fever';
+export type BoostStacks = Record<BossBoostId, number>;
 
 export interface ValleyObstacle {
   kind: 'circle' | 'rect';
@@ -56,11 +66,14 @@ export interface ValleyWaveDef {
 }
 
 export interface ValleyDef {
-  id: ValleyId;
+  id: PackRushValleyId;
   name: string;
   subtitle: string;
   icon: string;
-  palette: 'clover' | 'basin' | 'crater';
+  palette: ValleyPalette;
+  biome?: PackRushBiome;
+  seed?: number;
+  isDaily?: boolean;
   startingAmber: { sunny: number; volcano: number };
   nestPos: Vec2;
   rallyStonePos: Vec2;
@@ -186,6 +199,8 @@ export interface BuildPadState {
   spawnInterval: number;
   spawnFlashTimer: number;
   respawnTimers: number[];
+  dwellTimer: number;
+  dwellLocked: boolean;
 }
 
 export interface CoinEntity {
@@ -284,7 +299,7 @@ export interface DangerLaneSummary {
 }
 
 export interface PackRushHudSnapshot {
-  valleyId: ValleyId;
+  valleyId: PackRushValleyId;
   valleyName: string;
   mode: GameMode;
   gamePhase: PackRushGamePhase;
@@ -312,6 +327,13 @@ export interface PackRushHudSnapshot {
   paydayTimer: number;
   starsEarned: number;
   equippedHat: HatId | null;
+  isEndless: boolean;
+  isDailyValley: boolean;
+  valleySeed: number | null;
+  bestEndlessWave: number;
+  beatBestWave: boolean;
+  pendingBoostChoices: BossBoostId[];
+  boostStacks: BoostStacks;
   stats: {
     crittersPopped: number;
     coinsCollected: number;

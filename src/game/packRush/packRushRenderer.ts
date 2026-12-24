@@ -4,6 +4,9 @@ import type { GameMode, HatId, Vec2 } from '../types';
 import {
   BARRICADE_LEAP_DURATION,
   PAD_CALLOUT_RADIUS,
+  PAD_DWELL_MOVING,
+  PAD_DWELL_STOPPED,
+  PAD_STOPPED_SPEED_THRESHOLD,
   HERO_MAGNET_SUNNY,
   HERO_MAGNET_VOLCANO,
   WORLD_H,
@@ -140,12 +143,17 @@ export class PackRushRenderer {
     ctx.clearRect(0, 0, cssW, cssH);
 
     // Subtle valley backdrop behind letterbox edges.
+    const pal = state.valley.palette;
     ctx.fillStyle =
-      state.valley.palette === 'crater'
+      pal === 'crater'
         ? '#1E293B'
-        : state.valley.palette === 'basin'
+        : pal === 'basin'
           ? '#065F46'
-          : '#166534';
+          : pal === 'glacier'
+            ? '#0C4A6E'
+            : pal === 'swamp'
+              ? '#365314'
+              : '#166534';
     ctx.fillRect(0, 0, cssW, cssH);
 
     const shakeX = state.shakeTimer > 0 ? (Math.random() - 0.5) * 9 : 0;
@@ -184,6 +192,12 @@ export class PackRushRenderer {
     } else if (valley.palette === 'basin') {
       grad.addColorStop(0, '#34D399');
       grad.addColorStop(1, '#10B981');
+    } else if (valley.palette === 'glacier') {
+      grad.addColorStop(0, '#DCEBFF');
+      grad.addColorStop(1, '#BFD9FA');
+    } else if (valley.palette === 'swamp') {
+      grad.addColorStop(0, '#4D7C0F');
+      grad.addColorStop(1, '#3F6212');
     } else {
       grad.addColorStop(0, '#334155');
       grad.addColorStop(1, '#1E293B');
@@ -191,12 +205,55 @@ export class PackRushRenderer {
     ctx.fillStyle = grad;
     ctx.fillRect(0, 0, WORLD_W, WORLD_H);
 
-    // Soft dirt approach trails along lanes so kids read attack routes instantly.
+    // Subtle biome ground accents (ice crevices, bog pools, clover patches).
+    if (valley.palette === 'glacier') {
+      ctx.save();
+      ctx.strokeStyle = 'rgba(186, 230, 253, 0.85)';
+      ctx.lineWidth = 5;
+      ctx.beginPath();
+      ctx.moveTo(140, 160);
+      ctx.lineTo(240, 210);
+      ctx.lineTo(190, 270);
+      ctx.moveTo(1160, 620);
+      ctx.lineTo(1260, 680);
+      ctx.lineTo(1210, 740);
+      ctx.stroke();
+      ctx.restore();
+    } else if (valley.palette === 'swamp') {
+      ctx.save();
+      const bogSpots = [
+        { x: 210, y: 220, rx: 58, ry: 34 },
+        { x: 1180, y: 250, rx: 54, ry: 32 },
+        { x: 240, y: 710, rx: 62, ry: 36 },
+        { x: 1160, y: 720, rx: 56, ry: 30 },
+      ];
+      for (let i = 0; i < bogSpots.length; i++) {
+        const b = bogSpots[i];
+        ctx.beginPath();
+        ctx.ellipse(b.x, b.y, b.rx, b.ry, 0, 0, Math.PI * 2);
+        ctx.fillStyle = 'rgba(13, 148, 136, 0.42)';
+        ctx.fill();
+        ctx.beginPath();
+        ctx.arc(b.x - 14, b.y - 4, 8, 0.3, Math.PI * 2 - 0.3);
+        ctx.lineTo(b.x - 14, b.y - 4);
+        ctx.fillStyle = '#84CC16';
+        ctx.fill();
+      }
+      ctx.restore();
+    }
+
+    // Soft approach trails along lanes so kids read attack routes instantly.
     ctx.save();
     ctx.lineCap = 'round';
     ctx.lineJoin = 'round';
     ctx.strokeStyle =
-      valley.palette === 'crater' ? 'rgba(100, 116, 139, 0.45)' : 'rgba(231, 200, 145, 0.58)';
+      valley.palette === 'crater'
+        ? 'rgba(100, 116, 139, 0.45)'
+        : valley.palette === 'glacier'
+          ? 'rgba(56, 189, 248, 0.32)'
+          : valley.palette === 'swamp'
+            ? 'rgba(161, 98, 7, 0.48)'
+            : 'rgba(231, 200, 145, 0.58)';
     ctx.lineWidth = 68;
     for (let i = 0; i < valley.lanes.length; i++) {
       const lane = valley.lanes[i];
@@ -256,15 +313,34 @@ export class PackRushRenderer {
 
           ctx.beginPath();
           ctx.arc(obs.x, obs.y, obs.r, 0, Math.PI * 2);
-          ctx.fillStyle = '#78716C';
+          ctx.fillStyle =
+            valley.palette === 'glacier'
+              ? '#7DD3FC'
+              : valley.palette === 'swamp'
+                ? '#44403C'
+                : valley.palette === 'crater'
+                  ? '#0F172A'
+                  : '#78716C';
           ctx.fill();
           ctx.lineWidth = 4;
-          ctx.strokeStyle = '#44403C';
+          ctx.strokeStyle =
+            valley.palette === 'glacier'
+              ? '#0369A1'
+              : valley.palette === 'swamp'
+                ? '#84CC16'
+                : valley.palette === 'crater'
+                  ? '#475569'
+                  : '#44403C';
           ctx.stroke();
 
           ctx.beginPath();
           ctx.arc(obs.x - obs.r * 0.22, obs.y - obs.r * 0.22, obs.r * 0.52, 0, Math.PI * 2);
-          ctx.fillStyle = 'rgba(231, 229, 228, 0.35)';
+          ctx.fillStyle =
+            valley.palette === 'glacier'
+              ? 'rgba(224, 242, 254, 0.65)'
+              : valley.palette === 'swamp'
+                ? 'rgba(45, 212, 191, 0.38)'
+                : 'rgba(231, 229, 228, 0.35)';
           ctx.fill();
         }
       }
@@ -290,7 +366,14 @@ export class PackRushRenderer {
     }
 
     // World cliff rim frame.
-    ctx.strokeStyle = valley.palette === 'crater' ? '#64748B' : '#57534E';
+    ctx.strokeStyle =
+      valley.palette === 'crater'
+        ? '#64748B'
+        : valley.palette === 'glacier'
+          ? '#0284C7'
+          : valley.palette === 'swamp'
+            ? '#365314'
+            : '#57534E';
     ctx.lineWidth = 10;
     ctx.strokeRect(5, 5, WORLD_W - 10, WORLD_H - 10);
   }
@@ -382,14 +465,15 @@ export class PackRushRenderer {
       }
 
       if (pad.status === 'EMPTY') {
+        const isGlacier = state.valley.palette === 'glacier';
         // Recessed stone foundation + Clear Ground Rune + Amber cost pill
         ctx.beginPath();
         ctx.arc(0, 0, pad.radius, 0, Math.PI * 2);
-        ctx.fillStyle = 'rgba(255, 251, 235, 0.26)';
+        ctx.fillStyle = isGlacier ? 'rgba(100, 116, 139, 0.68)' : 'rgba(255, 251, 235, 0.26)';
         ctx.fill();
         ctx.setLineDash([6, 5]);
         ctx.lineWidth = 2.5;
-        ctx.strokeStyle = affordable ? '#FACC15' : '#FEF3C7';
+        ctx.strokeStyle = affordable ? '#FACC15' : isGlacier ? '#334155' : '#FEF3C7';
         ctx.stroke();
         ctx.setLineDash([]);
 
@@ -455,6 +539,25 @@ export class PackRushRenderer {
           }
           ctx.restore();
         }
+      }
+
+      // "Locking in" dwell ring: fills clockwise while the Hero lingers before coins drain.
+      if (nextCost !== null && !pad.dwellLocked && pad.dwellTimer > 0) {
+        const heroSpeed = Math.hypot(state.hero.vx, state.hero.vy);
+        const required = heroSpeed < PAD_STOPPED_SPEED_THRESHOLD ? PAD_DWELL_STOPPED : PAD_DWELL_MOVING;
+        const frac = Math.min(1, pad.dwellTimer / required);
+        const ringR = pad.radius + 9;
+        ctx.beginPath();
+        ctx.arc(0, 0, ringR, 0, Math.PI * 2);
+        ctx.strokeStyle = 'rgba(255, 251, 235, 0.4)';
+        ctx.lineWidth = 3;
+        ctx.stroke();
+        ctx.beginPath();
+        ctx.arc(0, 0, ringR, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * frac);
+        ctx.strokeStyle = '#38BDF8';
+        ctx.lineWidth = 4;
+        ctx.lineCap = 'round';
+        ctx.stroke();
       }
 
       // Step-to-Build radial progress ring when coins are banked
@@ -1299,10 +1402,27 @@ export class PackRushRenderer {
   private drawAtmosphere(ctx: CanvasRenderingContext2D, state: PackRushRenderState): void {
     // Warm sunlit tint in Prep -> Sunset Volcano wash + torchlight pools in Siege
     if (state.sunsetBlend > 0.01) {
-      ctx.fillStyle = `rgba(234, 88, 12, ${(0.22 * state.sunsetBlend).toFixed(3)})`;
+      const pal = state.valley.palette;
+      const wash =
+        pal === 'glacier'
+          ? `rgba(124, 58, 237, ${(0.18 * state.sunsetBlend).toFixed(3)})`
+          : pal === 'swamp'
+            ? `rgba(180, 83, 9, ${(0.22 * state.sunsetBlend).toFixed(3)})`
+            : pal === 'crater'
+              ? `rgba(220, 38, 38, ${(0.24 * state.sunsetBlend).toFixed(3)})`
+              : `rgba(234, 88, 12, ${(0.22 * state.sunsetBlend).toFixed(3)})`;
+      ctx.fillStyle = wash;
       ctx.fillRect(0, 0, WORLD_W, WORLD_H);
 
-      // Flickering warm light pools around built Caves, Towers, and Nest
+      // Flickering biome torchlight / lantern pools around built Caves, Towers, and Nest
+      const glowRgb =
+        pal === 'glacier'
+          ? '56, 189, 248'
+          : pal === 'swamp'
+            ? '45, 212, 191'
+            : pal === 'crater'
+              ? '249, 115, 22'
+              : '251, 146, 60';
       const flicker = 0.92 + Math.sin(state.time * 11) * 0.08;
       for (let i = 0; i < state.pads.length; i++) {
         const pad = state.pads[i];
@@ -1310,8 +1430,8 @@ export class PackRushRenderer {
         if (pad.kind !== 'nest' && pad.kind !== 'cave' && pad.kind !== 'ptero_tower') continue;
         const glowR = (pad.kind === 'nest' ? 130 : 88) * flicker;
         const grad = ctx.createRadialGradient(pad.x, pad.y, 10, pad.x, pad.y, glowR);
-        grad.addColorStop(0, `rgba(251, 146, 60, ${(0.28 * state.sunsetBlend).toFixed(3)})`);
-        grad.addColorStop(1, 'rgba(251, 146, 60, 0)');
+        grad.addColorStop(0, `rgba(${glowRgb}, ${(0.3 * state.sunsetBlend).toFixed(3)})`);
+        grad.addColorStop(1, `rgba(${glowRgb}, 0)`);
         ctx.fillStyle = grad;
         ctx.beginPath();
         ctx.arc(pad.x, pad.y, glowR, 0, Math.PI * 2);

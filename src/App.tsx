@@ -4,6 +4,7 @@ import { DinoGuideModal, type GuideTab } from './components/DinoGuideModal';
 import { EndModal } from './components/EndModal';
 import { GameHUD } from './components/GameHUD';
 import { MapSelect } from './components/MapSelect';
+import { PackRushBoostModal } from './components/PackRushBoostModal';
 import { PackRushEndModal } from './components/PackRushEndModal';
 import { PackRushHUD } from './components/PackRushHUD';
 import { PackRushMapSelect } from './components/PackRushMapSelect';
@@ -12,6 +13,7 @@ import { TitleScreen, type GamePillar } from './components/TitleScreen';
 import { TrophyCave } from './components/TrophyCave';
 import { observeResize } from './game/observeResize';
 import { PackRushEngine } from './game/packRush/packRushEngine';
+import { createRandomValleySeed, type ProceduralValleyOptions } from './game/packRush/proceduralValley';
 import type { PackRushHudSnapshot } from './game/packRush/types';
 import { createRandomSeed } from './game/proceduralMap';
 import { GameSimulation } from './game/simulation';
@@ -42,6 +44,7 @@ export function App() {
   const simRef = useRef<GameSimulation | null>(null);
   const packRef = useRef<PackRushEngine | null>(null);
   const lastEndlessThemeRef = useRef<MapTheme | undefined>(undefined);
+  const lastPrEndlessOptsRef = useRef<ProceduralValleyOptions | null>(null);
 
   if (!simRef.current) {
     simRef.current = new GameSimulation();
@@ -202,12 +205,61 @@ export function App() {
       const pack = packRef.current!;
       pack.audio.unlock();
       pack.syncSave(simRef.current!.save);
+      lastPrEndlessOptsRef.current = null;
       pack.startValley(valleyId, prMode);
       setPrHud(pack.getHudSnapshot());
       setPrScreen('PLAYING');
     },
     [prMode],
   );
+
+  const handleStartEndlessValley = useCallback(
+    (opts: ProceduralValleyOptions) => {
+      const pack = packRef.current!;
+      pack.audio.unlock();
+      pack.syncSave(simRef.current!.save);
+      lastPrEndlessOptsRef.current = opts;
+      pack.startEndlessValley(prMode, opts);
+      setPrHud(pack.getHudSnapshot());
+      setPrScreen('PLAYING');
+    },
+    [prMode],
+  );
+
+  const handleRestartPackRush = useCallback(() => {
+    const pack = packRef.current!;
+    if (pack.valley.id === 'endless_valley' && lastPrEndlessOptsRef.current) {
+      pack.startEndlessValley(pack.mode, lastPrEndlessOptsRef.current);
+    } else if (pack.valley.id !== 'endless_valley') {
+      pack.startValley(pack.valley.id, pack.mode);
+    } else {
+      const fallbackOpts: ProceduralValleyOptions = {
+        seed: pack.valleySeed ?? createRandomValleySeed(),
+        biome: pack.valley.biome ?? 'random',
+        laneCount: (pack.valley.lanes.length === 2 || pack.valley.lanes.length === 3 || pack.valley.lanes.length === 4
+          ? pack.valley.lanes.length
+          : 'random'),
+        isDaily: pack.isDailyValley,
+      };
+      lastPrEndlessOptsRef.current = fallbackOpts;
+      pack.startEndlessValley(pack.mode, fallbackOpts);
+    }
+    setPrHud(pack.getHudSnapshot());
+  }, []);
+
+  const handleNewEndlessValley = useCallback(() => {
+    const pack = packRef.current!;
+    const prev = lastPrEndlessOptsRef.current;
+    const nextOpts: ProceduralValleyOptions = {
+      seed: createRandomValleySeed(),
+      biome: prev?.biome ?? 'random',
+      laneCount: prev?.laneCount ?? 'random',
+      isDaily: false,
+    };
+    lastPrEndlessOptsRef.current = nextOpts;
+    pack.startEndlessValley(pack.mode, nextOpts);
+    setPrHud(pack.getHudSnapshot());
+  }, []);
 
   const handleRestart = useCallback(() => {
     const sim = simRef.current!;
@@ -361,6 +413,7 @@ export function App() {
           save={save}
           onChangeMode={setPrMode}
           onSelectValley={handleSelectValley}
+          onStartEndlessValley={handleStartEndlessValley}
           onBack={() => {
             setPrScreen('NONE');
             simRef.current?.setPhase('TITLE');
@@ -423,12 +476,32 @@ export function App() {
         />
       )}
 
+      {showPackRushCanvas &&
+        !guideOpen &&
+        prHud.gamePhase === 'PLAYING' &&
+        prHud.pendingBoostChoices.length > 0 && (
+          <PackRushBoostModal
+            choices={prHud.pendingBoostChoices}
+            boostStacks={prHud.boostStacks}
+            onSelectBoost={(boostId) => {
+              packRef.current?.selectBossBoost(boostId);
+            }}
+          />
+        )}
+
       {showPackRushCanvas && !guideOpen && prHud.gamePhase !== 'PLAYING' && (
         <PackRushEndModal
           hud={prHud}
           onResume={() => packRef.current?.togglePause()}
-          onRestart={() => packRef.current?.startValley(prHud.valleyId, prHud.mode)}
-          onNextValley={(nextId) => packRef.current?.startValley(nextId, prHud.mode)}
+          onRestart={handleRestartPackRush}
+          onNextValley={(nextId) => {
+            lastPrEndlessOptsRef.current = null;
+            packRef.current?.startValley(nextId, prHud.mode);
+          }}
+          onContinueEndless={() => {
+            packRef.current?.continueIntoEndless();
+          }}
+          onNewEndlessValley={handleNewEndlessValley}
           onValleySelect={() => setPrScreen('VALLEY_SELECT')}
         />
       )}

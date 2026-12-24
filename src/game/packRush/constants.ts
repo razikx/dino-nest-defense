@@ -12,6 +12,10 @@ export const GRID_ROWS = Math.ceil(WORLD_H / CELL_SIZE);
 
 export const COIN_DRAIN_RATE = 12; // coins/sec while standing on an affordable pad
 export const PAD_TRIGGER_BUFFER = 22;
+// Step-to-Build dwell gate: prevents accidental coin drain when passing through pads.
+export const PAD_DWELL_MOVING = 0.55;
+export const PAD_DWELL_STOPPED = 0.2;
+export const PAD_STOPPED_SPEED_THRESHOLD = 35;
 
 export const HERO_BASE_SPEED = 210;
 export const HERO_BASE_DMG = 18;

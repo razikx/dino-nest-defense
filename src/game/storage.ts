@@ -37,6 +37,8 @@ export function createDefaultSave(): SaveData {
       crater_fortress: 0,
     },
     packRushSunnyCleared: [],
+    packRushBestEndlessWave: 0,
+    packRushDailyBest: null,
   };
 }
 
@@ -137,6 +139,18 @@ export function sanitizeSaveData(raw: unknown): SaveData {
     };
   }
 
+  base.packRushBestEndlessWave = sanitizeWaveCount(obj.packRushBestEndlessWave);
+
+  if (obj.packRushDailyBest && typeof obj.packRushDailyBest === 'object') {
+    const pdb = obj.packRushDailyBest as Record<string, unknown>;
+    if (typeof pdb.date === 'string' && DATE_KEY_RE.test(pdb.date)) {
+      base.packRushDailyBest = {
+        date: pdb.date,
+        wave: sanitizeWaveCount(pdb.wave),
+      };
+    }
+  }
+
   return base;
 }
 
@@ -188,6 +202,34 @@ export function recordPackRushResult(
     ...save,
     packRushStars,
     packRushSunnyCleared,
+  });
+}
+
+export function recordPackRushEndlessWave(
+  save: SaveData,
+  waveCleared: number,
+  isDaily: boolean,
+  todayKey: string,
+): SaveData {
+  const cleared = sanitizeWaveCount(waveCleared);
+  const packRushBestEndlessWave = Math.max(save.packRushBestEndlessWave, cleared);
+
+  let packRushDailyBest = save.packRushDailyBest ? { ...save.packRushDailyBest } : null;
+  if (isDaily && DATE_KEY_RE.test(todayKey)) {
+    if (!packRushDailyBest || packRushDailyBest.date !== todayKey) {
+      packRushDailyBest = { date: todayKey, wave: cleared };
+    } else {
+      packRushDailyBest = {
+        date: todayKey,
+        wave: Math.max(packRushDailyBest.wave, cleared),
+      };
+    }
+  }
+
+  return sanitizeSaveData({
+    ...save,
+    packRushBestEndlessWave,
+    packRushDailyBest,
   });
 }
 

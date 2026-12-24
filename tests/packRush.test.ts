@@ -108,7 +108,7 @@ describe('Dino Pack Rush v3.1 — Step-to-Build, Nest Gating & Continuous Spawne
 
     engine.hero.x = pteroPad.x;
     engine.hero.y = pteroPad.y;
-    for (let i = 0; i < 30; i++) engine.step(FIXED_DT);
+    for (let i = 0; i < 42; i++) engine.step(FIXED_DT);
     expect(pteroPad.paidCoins).toBeGreaterThanOrEqual(5);
     expect(pteroPad.paidCoins).toBeLessThanOrEqual(7);
     expect(pteroPad.status).toBe('EMPTY');
@@ -119,7 +119,7 @@ describe('Dino Pack Rush v3.1 — Step-to-Build, Nest Gating & Continuous Spawne
     expect(pteroPad.paidCoins).toBe(banked);
 
     engine.hero.x = pteroPad.x;
-    for (let i = 0; i < 55; i++) engine.step(FIXED_DT);
+    for (let i = 0; i < 75; i++) engine.step(FIXED_DT);
     expect(pteroPad.status).toBe('BUILT');
     expect(pteroPad.level).toBe(1);
     expect(pteroPad.paidCoins).toBe(0);
@@ -463,5 +463,91 @@ describe('Dino Pack Rush v3.1 — Siege Director, Enhancements, Rescue & Storage
       .filter((g) => g.invaderId === 'magma_golem')
       .reduce((sum, g) => sum + g.count, 0);
     expect(bossCount).toBe(2);
+  });
+});
+
+describe('Pack Rush polish — Pad Dwell Gate (no accidental coin drain)', () => {
+  function setupPad() {
+    const engine = new PackRushEngine();
+    engine.startValley('clover_valley', 'volcano');
+    engine.amber = 50;
+    const pad = engine.pads.find((p) => p.kind === 'ptero_tower' && p.status === 'EMPTY')!;
+    return { engine, pad };
+  }
+
+  it('drains 0 coins when sprinting straight across a pad at 210 px/s (~0.50s pass-through)', () => {
+    const { engine, pad } = setupPad();
+    const triggerR = pad.radius + 22;
+    const startX = pad.x - triggerR - 30;
+    engine.hero.x = startX;
+    engine.hero.y = pad.y;
+    engine.hero.vx = 0;
+    engine.hero.vy = 0;
+    engine.handleKeyDown('d');
+
+    let insideTicks = 0;
+    for (let i = 0; i < 90 && engine.hero.x < pad.x + triggerR + 30; i++) {
+      engine.step(FIXED_DT);
+      const d = Math.hypot(engine.hero.x - pad.x, engine.hero.y - pad.y);
+      if (d <= triggerR) insideTicks++;
+    }
+    engine.handleKeyUp('d');
+
+    // ~96px dead-center crossing at 210 px/s ≈ 0.46s inside the trigger zone.
+    expect(insideTicks).toBeGreaterThan(20);
+    expect(insideTicks * FIXED_DT).toBeLessThan(0.55);
+    expect(engine.hero.x).toBeGreaterThan(pad.x + triggerR);
+    expect(pad.paidCoins).toBe(0);
+    expect(engine.amber).toBe(50);
+    expect(pad.status).toBe('EMPTY');
+    expect(pad.dwellTimer).toBe(0);
+  });
+
+  it('drains 0 coins while Dino Dashing across a pad', () => {
+    const { engine, pad } = setupPad();
+    engine.hero.x = pad.x - 40;
+    engine.hero.y = pad.y;
+    engine.handleKeyDown('d');
+    expect(engine.activateDinoDash()).toBe(true);
+
+    let dashTicksOnPad = 0;
+    while (engine.hero.dashTimer > 0) {
+      engine.step(FIXED_DT);
+      if (engine.hero.dashTimer > 0 && Math.hypot(engine.hero.x - pad.x, engine.hero.y - pad.y) <= pad.radius + 22) {
+        dashTicksOnPad++;
+        expect(pad.dwellTimer).toBe(0);
+      }
+      if (dashTicksOnPad > 60) break;
+    }
+    engine.handleKeyUp('d');
+
+    expect(dashTicksOnPad).toBeGreaterThan(0);
+    expect(pad.paidCoins).toBe(0);
+    expect(engine.amber).toBe(50);
+  });
+
+  it('locks in after 0.20s when stopping on a pad, then drains smoothly to complete the build', () => {
+    const { engine, pad } = setupPad();
+    engine.hero.x = pad.x;
+    engine.hero.y = pad.y;
+
+    // Before 0.20s stopped dwell: no drain yet, lock-in ring in progress.
+    for (let i = 0; i < 9; i++) engine.step(FIXED_DT);
+    expect(pad.paidCoins).toBe(0);
+    expect(pad.dwellLocked).toBe(false);
+    expect(pad.dwellTimer).toBeGreaterThan(0);
+
+    for (let i = 0; i < 4; i++) engine.step(FIXED_DT);
+    expect(pad.dwellLocked).toBe(true);
+
+    // Smooth 12 coins/sec drain after lock-in.
+    for (let i = 0; i < 30; i++) engine.step(FIXED_DT);
+    expect(pad.paidCoins).toBeGreaterThanOrEqual(5);
+    expect(pad.paidCoins).toBeLessThanOrEqual(7);
+
+    for (let i = 0; i < 60; i++) engine.step(FIXED_DT);
+    expect(pad.status).toBe('BUILT');
+    expect(pad.level).toBe(1);
+    expect(engine.amber).toBe(35);
   });
 });

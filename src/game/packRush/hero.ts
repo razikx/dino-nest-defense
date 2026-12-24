@@ -74,6 +74,8 @@ export function triggerDinoDash(
   invaders: SwarmInvader[],
   onHitInvader: (inv: SwarmInvader, dmg: number, knockX: number, knockY: number) => void,
   onDashFx: (x: number, y: number) => void,
+  dashCooldown = DINO_DASH_COOLDOWN,
+  dashDmgMult = 1,
 ): boolean {
   if (hero.dashCooldown > 0 || hero.respawnTimer > 0 || hero.dizzyTimer > 0) return false;
 
@@ -99,7 +101,7 @@ export function triggerDinoDash(
   hero.facingX = dx;
   hero.facingY = dy;
   hero.dashTimer = DINO_DASH_DURATION;
-  hero.dashCooldown = DINO_DASH_COOLDOWN;
+  hero.dashCooldown = dashCooldown;
   hero.tapTarget = null;
 
   onDashFx(hero.x, hero.y);
@@ -114,7 +116,12 @@ export function triggerDinoDash(
     if (dist <= DINO_DASH_SLAM_RADIUS + inv.radius) {
       const nx = dist >= 1 ? ix / dist : dx;
       const ny = dist >= 1 ? iy / dist : dy;
-      onHitInvader(inv, DINO_DASH_SLAM_DMG, nx * DINO_DASH_KNOCKBACK, ny * DINO_DASH_KNOCKBACK);
+      onHitInvader(
+        inv,
+        Math.round(DINO_DASH_SLAM_DMG * dashDmgMult),
+        nx * DINO_DASH_KNOCKBACK,
+        ny * DINO_DASH_KNOCKBACK,
+      );
     }
   }
 

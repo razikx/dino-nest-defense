@@ -1,8 +1,12 @@
 import type { GameMode } from '../types';
+import { getBarricadeHpMultiplier, getBoostedSpawnInterval } from './boosts';
 import {
   BERRY_PAYDAY_BONUS,
   CAVE_SPAWN_CONFIG,
   COIN_DRAIN_RATE,
+  PAD_DWELL_MOVING,
+  PAD_DWELL_STOPPED,
+  PAD_STOPPED_SPEED_THRESHOLD,
   HERO_TIER_STATS,
   MAX_ACTIVE_PACK_UNITS,
   NEST_SPAWN_CONFIG,
@@ -56,6 +60,8 @@ export function createInitialPads(valley: ValleyDef): BuildPadState[] {
       spawnInterval: isNest ? NEST_SPAWN_CONFIG[1].volcanoInterval : 0,
       spawnFlashTimer: 0,
       respawnTimers: [],
+      dwellTimer: 0,
+      dwellLocked: false,
     };
   });
 }
@@ -207,6 +213,7 @@ export function updateContinuousSpawners(
   dt: number,
   nextUid: () => number,
   onBurst?: (pad: BuildPadState, spawned: number) => void,
+  turboSpawnsStacks = 0,
 ): void {
   for (let i = 0; i < pads.length; i++) {
     const pad = pads[i];
@@ -222,10 +229,11 @@ export function updateContinuousSpawners(
     }
 
     const level = pad.level as 1 | 2 | 3;
-    const interval =
+    const baseInterval =
       pad.kind === 'nest'
         ? getNestSpawnInterval(level, mode)
         : getCaveSpawnInterval(level, mode);
+    const interval = getBoostedSpawnInterval(baseInterval, turboSpawnsStacks);
     pad.spawnInterval = interval;
 
     if (siegePhase !== 'SIEGE') {
@@ -277,28 +285,42 @@ export interface StepToBuildCallbacks {
   onPadCompleted: (pad: BuildPadState) => void;
 }
 
+function resetPadDwell(pad: BuildPadState): void {
+  pad.dwellTimer = 0;
+  pad.dwellLocked = false;
+}
+
 /** Handles Step-to-Build proximity coin-drain at 12 coins/sec with banked partial deposits. */
 export function updateStepToBuild(
   hero: HeroState,
   pads: BuildPadState[],
   dt: number,
   callbacks: StepToBuildCallbacks,
+  barricadeHpMult = 1,
 ): void {
   // Pad timers keep decaying even while the Hero is down; only coin drain is gated.
   const heroDown = hero.respawnTimer > 0 || hero.dizzyTimer > 0;
+  const heroDashing = hero.dashTimer > 0;
+  const heroSpeed = Math.hypot(hero.vx, hero.vy);
+  const requiredDwell = heroSpeed < PAD_STOPPED_SPEED_THRESHOLD ? PAD_DWELL_STOPPED : PAD_DWELL_MOVING;
 
   for (let i = 0; i < pads.length; i++) {
     const pad = pads[i];
     if (pad.hitFlashTimer > 0) pad.hitFlashTimer = Math.max(0, pad.hitFlashTimer - dt);
     if (pad.popTimer > 0) {
       pad.popTimer = Math.max(0, pad.popTimer - dt);
+      resetPadDwell(pad);
       continue;
     }
-    if (heroDown) continue;
+    if (heroDown || heroDashing) {
+      resetPadDwell(pad);
+      continue;
+    }
 
     const nextCost = getNextPadCost(pad);
     if (nextCost === null) {
       pad.drainAccumulator = 0;
+      resetPadDwell(pad);
       continue;
     }
 
@@ -308,7 +330,15 @@ export function updateStepToBuild(
     if (dx * dx + dy * dy > triggerR * triggerR) {
       pad.drainAccumulator = 0;
       pad.drainTickCount = 0;
+      resetPadDwell(pad);
       continue;
+    }
+
+    // Dwell gate: must linger (0.55s moving / 0.20s stopped) before coins start draining.
+    if (!pad.dwellLocked) {
+      pad.dwellTimer += dt;
+      if (pad.dwellTimer + 1e-9 < requiredDwell) continue;
+      pad.dwellLocked = true;
     }
 
     if (callbacks.getAmber() <= 0) {
@@ -328,7 +358,8 @@ export function updateStepToBuild(
       callbacks.onCoinDrain(pad, pad.drainTickCount);
 
       if (pad.paidCoins >= nextCost) {
-        completePadUpgrade(pad, pads);
+        completePadUpgrade(pad, pads, barricadeHpMult);
+        resetPadDwell(pad);
         callbacks.onPadCompleted(pad);
         break;
       }
@@ -336,7 +367,11 @@ export function updateStepToBuild(
   }
 }
 
-function completePadUpgrade(pad: BuildPadState, allPads: BuildPadState[]): void {
+function completePadUpgrade(
+  pad: BuildPadState,
+  allPads: BuildPadState[],
+  barricadeHpMult = 1,
+): void {
   const nextLevel = Math.min(3, pad.level + 1) as 1 | 2 | 3;
   pad.level = nextLevel;
   pad.status = 'BUILT';
@@ -345,7 +380,9 @@ function completePadUpgrade(pad: BuildPadState, allPads: BuildPadState[]): void 
   pad.drainTickCount = 0;
   pad.popTimer = 0.24;
 
-  const newMaxHp = PAD_MAX_HP[pad.kind][nextLevel - 1];
+  const baseMaxHp = PAD_MAX_HP[pad.kind][nextLevel - 1];
+  const newMaxHp =
+    pad.kind === 'barricade' ? Math.round(baseMaxHp * barricadeHpMult) : baseMaxHp;
   if (pad.kind === 'nest') {
     const hpGain = newMaxHp - pad.maxHp;
     pad.maxHp = newMaxHp;
@@ -354,6 +391,22 @@ function completePadUpgrade(pad: BuildPadState, allPads: BuildPadState[]): void 
   } else {
     pad.maxHp = newMaxHp;
     pad.hp = newMaxHp;
+  }
+}
+
+/** Iron Barricades Boss Boost: raises max HP on all built barricades and instantly repairs them. */
+export function applyIronBarricadesBoost(pads: BuildPadState[], stacks: number): void {
+  const mult = getBarricadeHpMultiplier(stacks);
+  for (let i = 0; i < pads.length; i++) {
+    const pad = pads[i];
+    if (pad.kind !== 'barricade' || pad.level === 0) continue;
+    const baseMaxHp = PAD_MAX_HP.barricade[pad.level - 1];
+    pad.maxHp = Math.round(baseMaxHp * mult);
+    pad.hp = pad.maxHp;
+    if (pad.status === 'DESTROYED') {
+      pad.status = 'BUILT';
+    }
+    pad.popTimer = Math.max(pad.popTimer, 0.2);
   }
 }
 
@@ -413,7 +466,9 @@ export function updateOutpostCombat(
   invaders: SwarmInvader[],
   dt: number,
   callbacks: OutpostFireCallbacks,
+  towerRateMult = 1,
 ): void {
+  const safeRateMult = Math.max(0.1, towerRateMult);
   for (let i = 0; i < pads.length; i++) {
     const pad = pads[i];
     if (pad.status !== 'BUILT' || pad.level === 0) continue;
@@ -426,14 +481,14 @@ export function updateOutpostCombat(
       if (pad.fireCooldown <= 0) {
         const target = findClosestInvader(pad.x, pad.y, stats.range, invaders, true, true);
         if (target) {
-          pad.fireCooldown = 1 / stats.rate;
+          pad.fireCooldown = 1 / (stats.rate * safeRateMult);
           callbacks.fireFeather(pad.x - 8, pad.y - 16, target, stats.dmg, stats.pierce);
         }
       }
       if (stats.shots >= 2 && pad.fireCooldown2 <= 0) {
         const target = findClosestInvader(pad.x, pad.y, stats.range, invaders, true, true);
         if (target) {
-          pad.fireCooldown2 = 1 / stats.rate;
+          pad.fireCooldown2 = 1 / (stats.rate * safeRateMult);
           callbacks.fireFeather(pad.x + 8, pad.y - 16, target, stats.dmg, stats.pierce);
         }
       }
@@ -442,7 +497,7 @@ export function updateOutpostCombat(
       if (pad.fireCooldown <= 0) {
         const target = findClosestInvader(pad.x, pad.y, stats.range, invaders, false, false);
         if (target) {
-          pad.fireCooldown = 1 / stats.rate;
+          pad.fireCooldown = 1 / (stats.rate * safeRateMult);
           callbacks.fireMelon(pad.x, pad.y - 12, target, stats.dmg, stats.splash, stats.cluster);
         }
       }
@@ -451,14 +506,14 @@ export function updateOutpostCombat(
       if (defenders >= 1 && pad.fireCooldown <= 0) {
         const target = findClosestInvader(pad.x, pad.y, 240, invaders, true, false);
         if (target) {
-          pad.fireCooldown = 0.85;
+          pad.fireCooldown = 0.85 / safeRateMult;
           callbacks.fireFeather(pad.x - 16, pad.y - 18, target, 16, 0);
         }
       }
       if (defenders >= 2 && pad.fireCooldown2 <= 0) {
         const target = findClosestInvader(pad.x, pad.y, 240, invaders, true, false);
         if (target) {
-          pad.fireCooldown2 = 0.85;
+          pad.fireCooldown2 = 0.85 / safeRateMult;
           callbacks.fireFeather(pad.x + 16, pad.y - 18, target, 16, 0);
         }
       }

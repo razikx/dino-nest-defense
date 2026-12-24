@@ -7,6 +7,7 @@ import type {
   SwarmInvader,
   SwarmInvaderId,
   ValleyDef,
+  ValleyWaveDef,
   ValleyWaveGroup,
 } from './types';
 
@@ -34,9 +35,9 @@ export class SiegeDirector {
   }
 
   /** Returns active cliff Danger Arrow summaries for the upcoming (or current) wave. */
-  getDangerLanes(valley: ValleyDef): DangerLaneSummary[] {
-    if (this.waveIndex >= valley.waves.length) return [];
-    const wave = valley.waves[this.waveIndex];
+  getDangerLanes(valley: ValleyDef, waveOverride?: ValleyWaveDef | null): DangerLaneSummary[] {
+    const wave = waveOverride ?? (this.waveIndex < valley.waves.length ? valley.waves[this.waveIndex] : null);
+    if (!wave) return [];
     const byLane = new Map<
       number,
       { count: number; primary: SwarmInvaderId; hasAir: boolean; hasBoss: boolean }
@@ -81,9 +82,9 @@ export class SiegeDirector {
   }
 
   /** Lane IDs targeted by the next wave (used for Smart Prep-Phase Pad Glow). */
-  getNextWaveLaneIds(valley: ValleyDef): number[] {
-    if (this.waveIndex >= valley.waves.length) return [];
-    const wave = valley.waves[this.waveIndex];
+  getNextWaveLaneIds(valley: ValleyDef, waveOverride?: ValleyWaveDef | null): number[] {
+    const wave = waveOverride ?? (this.waveIndex < valley.waves.length ? valley.waves[this.waveIndex] : null);
+    if (!wave) return [];
     const seen = new Set<number>();
     for (let i = 0; i < wave.groups.length; i++) {
       seen.add(wave.groups[i].laneId);
@@ -92,11 +93,10 @@ export class SiegeDirector {
   }
 
   /** Starts the next Siege wave from PREP or PAYDAY. */
-  startSiege(valley: ValleyDef): boolean {
+  startSiege(valley: ValleyDef, waveOverride?: ValleyWaveDef | null): boolean {
     if (this.phase === 'SIEGE') return false;
-    if (this.waveIndex >= valley.waves.length) return false;
-
-    const wave = valley.waves[this.waveIndex];
+    const wave = waveOverride ?? (this.waveIndex < valley.waves.length ? valley.waves[this.waveIndex] : null);
+    if (!wave) return false;
     this.phase = 'SIEGE';
     this.paydayTimer = 0;
     this.spawnQueues = wave.groups.map((group) => ({
@@ -126,7 +126,8 @@ export class SiegeDirector {
     valley: ValleyDef,
     aliveInvaders: number,
     spawnInvader: (id: SwarmInvaderId, laneId: number) => void,
-    onWaveCleared: (isFinalWave: boolean) => void,
+    onWaveCleared: (isFinalWave: boolean, completedWave: number) => void,
+    isEndless = false,
   ): void {
     this.updateAtmosphere(dt);
 
@@ -147,11 +148,11 @@ export class SiegeDirector {
       if (pendingSpawns === 0 && aliveInvaders === 0) {
         const completedWave = this.waveIndex + 1;
         this.waveIndex = completedWave;
-        const isFinal = completedWave >= valley.waves.length;
+        const isFinal = !isEndless && completedWave >= valley.waves.length;
         this.phase = 'PAYDAY';
         this.paydayTimer = PAYDAY_MAGNET_DURATION;
         this.paydayFlash = 1.0;
-        onWaveCleared(isFinal);
+        onWaveCleared(isFinal, completedWave);
       }
     } else if (this.phase === 'PAYDAY') {
       this.paydayTimer = Math.max(0, this.paydayTimer - dt);

@@ -1,8 +1,20 @@
 import { SoundEngine } from '../audio';
 import { ObjectPool } from '../pool';
-import { loadSaveData, persistSaveData, recordPackRushResult } from '../storage';
+import { loadSaveData, persistSaveData, recordPackRushEndlessWave, recordPackRushResult } from '../storage';
 import type { GameMode, SaveData, ValleyId } from '../types';
 import {
+  BOSS_BOOST_META,
+  createEmptyBoostStacks,
+  getAmberFeverMultiplier,
+  getBarricadeHpMultiplier,
+  getHyperDashCooldown,
+  getHyperDashDamageMultiplier,
+  getMegaPopMultiplier,
+  getSuperTowersRateMultiplier,
+  rollBossBoostChoices,
+} from './boosts';
+import {
+  applyIronBarricadesBoost,
   getNestPad,
   runWaveClearRebuildAndPayday,
   spawnSpawnerBurst,
@@ -12,8 +24,13 @@ import {
   updateStepToBuild,
   createInitialPads,
 } from './buildPads';
+import { getEndlessSiegeWave, type EndlessSiegeWaveSpec } from './endlessSiege';
 import {
-  DINO_DASH_COOLDOWN,
+  generateProceduralValley,
+  getLocalDateKey,
+  type ProceduralValleyOptions,
+} from './proceduralValley';
+import {
   FIXED_DT,
   HERO_HOLD_RALLY_TIME,
   MAX_ACTIVE_COINS,
@@ -39,6 +56,8 @@ import { PACK_RUSH_VALLEYS } from './maps';
 import { PackRushRenderer } from './packRushRenderer';
 import { computeVolcanoStars, createSwarmInvader, SiegeDirector } from './siegeDirector';
 import type {
+  BoostStacks,
+  BossBoostId,
   BuildPadState,
   CoinArcEntity,
   CoinEntity,
@@ -68,6 +87,14 @@ export class PackRushEngine {
   rescueBannerTimer = 0;
   rallyStoneProgress = 0;
   starsEarned = 0;
+  isEndless = false;
+  isDailyValley = false;
+  valleySeed: number | null = null;
+  bestEndlessWave = 0;
+  beatBestWave = false;
+  pendingBoostChoices: BossBoostId[] = [];
+  boostStacks: BoostStacks = createEmptyBoostStacks();
+  currentEndlessWaveSpec: EndlessSiegeWaveSpec | null = null;
   save: SaveData;
 
   hero: HeroState;
@@ -236,7 +263,22 @@ export class PackRushEngine {
   }
 
   startValley(valleyId: ValleyId, mode: GameMode): void {
-    this.valley = PACK_RUSH_VALLEYS[valleyId];
+    this.initRun(PACK_RUSH_VALLEYS[valleyId], mode, false, false, null);
+  }
+
+  startEndlessValley(mode: GameMode, opts: ProceduralValleyOptions): void {
+    const valley = generateProceduralValley(opts);
+    this.initRun(valley, mode, true, Boolean(opts.isDaily), valley.seed ?? opts.seed);
+  }
+
+  private initRun(
+    valley: ValleyDef,
+    mode: GameMode,
+    isEndless: boolean,
+    isDailyValley: boolean,
+    valleySeed: number | null,
+  ): void {
+    this.valley = valley;
     this.mode = mode;
     this.gamePhase = 'PLAYING';
     this.speed = 1;
@@ -248,6 +290,24 @@ export class PackRushEngine {
     this.rescueBannerTimer = 0;
     this.rallyStoneProgress = 0;
     this.starsEarned = 0;
+    this.isEndless = isEndless;
+    this.isDailyValley = isDailyValley;
+    this.valleySeed = valleySeed;
+    this.beatBestWave = false;
+    this.pendingBoostChoices = [];
+    this.boostStacks = createEmptyBoostStacks();
+    this.currentEndlessWaveSpec = null;
+
+    const todayKey = getLocalDateKey();
+    if (isDailyValley) {
+      this.bestEndlessWave =
+        this.save.packRushDailyBest && this.save.packRushDailyBest.date === todayKey
+          ? this.save.packRushDailyBest.wave
+          : 0;
+    } else {
+      this.bestEndlessWave = this.save.packRushBestEndlessWave;
+    }
+
     this.coinCombo = 0;
     this.coinComboTimer = 0;
     this.stats = { crittersPopped: 0, coinsCollected: 0, buildingsBuilt: 0 };
@@ -274,6 +334,64 @@ export class PackRushEngine {
     this.renderer.resetCamera(this.hero.x, this.hero.y);
     this.renderer.updateCamera(this.hero, this.cssW, this.cssH, FIXED_DT);
     this.emitHud();
+  }
+
+  /** Transitions a handcrafted valley Victory seamlessly into Endless Siege Wave N+1. */
+  continueIntoEndless(): boolean {
+    if (this.gamePhase !== 'VICTORY' || this.isEndless) return false;
+    this.isEndless = true;
+    this.isDailyValley = false;
+    this.valleySeed = 31337;
+    this.bestEndlessWave = this.save.packRushBestEndlessWave;
+    this.beatBestWave = false;
+    this.pendingBoostChoices = [];
+    this.currentEndlessWaveSpec = null;
+    this.gamePhase = 'PLAYING';
+    this.director.phase = 'PREP';
+    this.director.paydayTimer = 0;
+    this.lastFrameMs = performance.now();
+    this.spawnFloatingText(this.hero.x, this.hero.y - 42, '∞ ENDLESS SIEGE!', '#C084FC', 1.25);
+    this.emitHud();
+    return true;
+  }
+
+  /** Picks one of the 3 offered Boss-Clear Dino Boosts and resumes Payday. */
+  selectBossBoost(boostId: BossBoostId): boolean {
+    if (!this.pendingBoostChoices.includes(boostId)) return false;
+    this.boostStacks[boostId] += 1;
+    this.pendingBoostChoices = [];
+
+    if (boostId === 'iron_barricades') {
+      applyIronBarricadesBoost(this.pads, this.boostStacks.iron_barricades);
+    } else if (boostId === 'hyper_dash') {
+      const nextMaxCd = getHyperDashCooldown(this.boostStacks.hyper_dash);
+      this.hero.dashCooldown = Math.min(this.hero.dashCooldown, nextMaxCd);
+    }
+
+    const meta = BOSS_BOOST_META[boostId];
+    this.audio.playFanfare();
+    this.spawnRing(this.hero.x, this.hero.y, 24, 110, meta.borderColor, 0.4);
+    this.spawnFloatingText(
+      this.hero.x,
+      this.hero.y - 44,
+      `${meta.icon} ${meta.title} ×${this.boostStacks[boostId]}!`,
+      '#FACC15',
+      1.25,
+    );
+    this.lastFrameMs = performance.now();
+    this.emitHud();
+    return true;
+  }
+
+  private getUpcomingWaveSpec(): EndlessSiegeWaveSpec | null {
+    if (!this.isEndless) return null;
+    const laneIds = this.valley.lanes.map((l) => l.id);
+    return getEndlessSiegeWave(
+      this.director.waveIndex + 1,
+      laneIds,
+      this.mode,
+      this.valleySeed ?? 1337,
+    );
   }
 
   startLoop(): void {
@@ -349,14 +467,17 @@ export class PackRushEngine {
 
   /** Tapping Battle Horn (or completing Rally Stone) vacuums all floor coins and begins Siege. */
   triggerBattleHorn(): boolean {
-    if (this.gamePhase !== 'PLAYING') return false;
-    if (!this.director.startSiege(this.valley)) return false;
+    if (this.gamePhase !== 'PLAYING' || this.pendingBoostChoices.length > 0) return false;
+    const endlessSpec = this.getUpcomingWaveSpec();
+    const waveOverride = endlessSpec ? endlessSpec.wave : null;
+    if (!this.director.startSiege(this.valley, waveOverride)) return false;
+    this.currentEndlessWaveSpec = endlessSpec;
 
     this.rallyStoneProgress = 0;
     this.vacuumAllCoins();
     this.audio.playBattleHorn();
 
-    const danger = this.director.getDangerLanes(this.valley);
+    const danger = this.director.getDangerLanes(this.valley, waveOverride);
     if (danger.some((d) => d.hasBoss)) {
       this.shakeTimer = 0.6;
       this.audio.playBossRumble();
@@ -375,8 +496,10 @@ export class PackRushEngine {
   }
 
   activateDinoDash(): boolean {
-    if (this.gamePhase !== 'PLAYING') return false;
+    if (this.gamePhase !== 'PLAYING' || this.pendingBoostChoices.length > 0) return false;
     const { mx, my } = this.getMoveVector();
+    const dashCd = getHyperDashCooldown(this.boostStacks.hyper_dash);
+    const dashDmgMult = getHyperDashDamageMultiplier(this.boostStacks.hyper_dash);
     const ok = triggerDinoDash(
       this.hero,
       mx,
@@ -392,13 +515,15 @@ export class PackRushEngine {
         this.spawnRing(x, y, 22, 95, '#F97316', 0.28);
         this.spawnBurst(x, y, '#FEF08A', 8);
       },
+      dashCd,
+      dashDmgMult,
     );
     if (ok) this.emitHud();
     return ok;
   }
 
   activateRallyWhistle(): number {
-    if (this.gamePhase !== 'PLAYING') return 0;
+    if (this.gamePhase !== 'PLAYING' || this.pendingBoostChoices.length > 0) return 0;
     if (this.hero.rallyCooldown > 0 || this.hero.respawnTimer > 0) return 0;
 
     this.hero.rallyCooldown = RALLY_COOLDOWN;
@@ -526,7 +651,7 @@ export class PackRushEngine {
 
   /** Fixed 1/60s simulation tick (also called directly by deterministic unit tests). */
   step(dt: number): void {
-    if (this.gamePhase !== 'PLAYING') return;
+    if (this.gamePhase !== 'PLAYING' || this.pendingBoostChoices.length > 0) return;
     this.time += dt;
 
     if (this.amberBounce > 0) this.amberBounce = Math.max(0, this.amberBounce - dt * 4);
@@ -578,6 +703,7 @@ export class PackRushEngine {
     }
 
     // 2. Step-to-Build proximity coin drain (12 coins/s)
+    const barricadeHpMult = getBarricadeHpMultiplier(this.boostStacks.iron_barricades);
     updateStepToBuild(this.hero, this.pads, dt, {
       getAmber: () => this.amber,
       spendOneAmber: () => {
@@ -599,7 +725,7 @@ export class PackRushEngine {
         }
         this.emitHud();
       },
-    });
+    }, barricadeHpMult);
 
     // 3. Continuous Main Nest & Dino Cave soldier spawning during Siege waves
     updateContinuousSpawners(
@@ -609,9 +735,12 @@ export class PackRushEngine {
       this.director.phase,
       dt,
       () => this.allocUid(),
+      undefined,
+      this.boostStacks.turbo_spawns,
     );
 
     // 4. Outpost & Nest Defender combat
+    const towerRateMult = getSuperTowersRateMultiplier(this.boostStacks.super_towers);
     updateOutpostCombat(this.pads, this.invaders, dt, {
       fireFeather: (fx, fy, target, dmg, pierce) => {
         this.fireFeather(fx, fy, target, dmg, pierce);
@@ -621,7 +750,7 @@ export class PackRushEngine {
         this.fireMelon(fx, fy, target, dmg, splash, cluster);
         this.audio.playSlam(false);
       },
-    });
+    }, towerRateMult);
 
     // 5. Update Pack Dinos & Swarm Invaders
     this.updatePackUnits(dt);
@@ -648,7 +777,8 @@ export class PackRushEngine {
       this.valley,
       aliveCount,
       (invaderId, laneId) => this.spawnInvader(invaderId, laneId),
-      (isFinalWave) => this.handleWaveCleared(isFinalWave, nestPad),
+      (isFinalWave, completedWave) => this.handleWaveCleared(isFinalWave, completedWave, nestPad),
+      this.isEndless,
     );
 
     // Compact dead arrays cleanly after frame updates
@@ -661,26 +791,57 @@ export class PackRushEngine {
     }
   }
 
-  private handleWaveCleared(isFinalWave: boolean, nestPad: BuildPadState): void {
+  private handleWaveCleared(
+    isFinalWave: boolean,
+    completedWave: number,
+    nestPad: BuildPadState,
+  ): void {
     this.audio.playFanfare();
     this.hero.paydayMagnetTimer = PAYDAY_MAGNET_DURATION;
 
+    const amberMult = getAmberFeverMultiplier(this.boostStacks.amber_fever);
     runWaveClearRebuildAndPayday(
       this.pads,
       this.packUnits,
       (berryPad, bonus) => {
-        this.spawnCoinShower(berryPad.x, berryPad.y, bonus);
-        this.spawnFloatingText(berryPad.x, berryPad.y - 24, `+${bonus} 🔶`, '#FACC15', 1.1);
+        const boosted = Math.max(1, Math.round(bonus * amberMult));
+        this.spawnCoinShower(berryPad.x, berryPad.y, boosted);
+        this.spawnFloatingText(berryPad.x, berryPad.y - 24, `+${boosted} 🔶`, '#FACC15', 1.1);
       },
     );
+
+    if (this.isEndless) {
+      const prevBest = this.bestEndlessWave;
+      const todayKey = getLocalDateKey();
+      this.save = persistSaveData(
+        recordPackRushEndlessWave(this.save, completedWave, this.isDailyValley, todayKey),
+      );
+      const nextBest = this.isDailyValley
+        ? (this.save.packRushDailyBest?.wave ?? completedWave)
+        : this.save.packRushBestEndlessWave;
+      if (completedWave > prevBest) {
+        this.beatBestWave = true;
+      }
+      this.bestEndlessWave = Math.max(prevBest, nextBest);
+
+      if (completedWave % 5 === 0) {
+        this.releaseActivePointer();
+        this.pendingBoostChoices = rollBossBoostChoices(completedWave, this.valleySeed ?? 1337);
+      }
+      this.spawnFloatingText(this.hero.x, this.hero.y - 40, 'PAYDAY! 2× MAGNET', '#FACC15', 1.2);
+      this.emitHud();
+      return;
+    }
 
     if (isFinalWave) {
       this.vacuumAllCoins();
       this.gamePhase = 'VICTORY';
       this.starsEarned = this.mode === 'volcano' ? computeVolcanoStars(nestPad) : 3;
-      this.save = persistSaveData(
-        recordPackRushResult(this.save, this.valley.id, this.mode, this.starsEarned),
-      );
+      if (this.valley.id !== 'endless_valley') {
+        this.save = persistSaveData(
+          recordPackRushResult(this.save, this.valley.id, this.mode, this.starsEarned),
+        );
+      }
       this.emitHud();
     } else {
       this.spawnFloatingText(this.hero.x, this.hero.y - 40, 'PAYDAY! 2× MAGNET', '#FACC15', 1.2);
@@ -691,6 +852,13 @@ export class PackRushEngine {
   spawnInvader(id: SwarmInvaderId, laneId: number, x?: number, y?: number): SwarmInvader | null {
     if (this.invaders.length >= MAX_ACTIVE_INVADERS) return null;
     const inv = createSwarmInvader(id, laneId, this.valley, this.allocUid(), this.mode, x, y);
+    if (this.isEndless && this.currentEndlessWaveSpec) {
+      const spec = this.currentEndlessWaveSpec;
+      inv.maxHp = Math.max(10, Math.round(inv.maxHp * spec.hpMultiplier));
+      inv.hp = inv.maxHp;
+      inv.moveSpeed = Math.round(inv.moveSpeed * spec.speedMultiplier);
+      inv.coinDrop = Math.max(1, Math.round(inv.coinDrop * spec.amberMultiplier));
+    }
     this.invaders.push(inv);
     return inv;
   }
@@ -802,6 +970,7 @@ export class PackRushEngine {
 
     const cx = (u.x + primary.x) * 0.5;
     const cy = (u.y + primary.y) * 0.5;
+    const popDamage = Math.round(u.damage * getMegaPopMultiplier(this.boostStacks.mega_pop));
     this.audio.playSoldierPop(u.kind);
 
     if (u.kind === 'rex') {
@@ -825,7 +994,7 @@ export class PackRushEngine {
           const ny = d >= 1 ? dy / d : -1;
           inv.knockbackVx += nx * u.knockback;
           inv.knockbackVy += ny * u.knockback;
-          this.damageInvader(inv, u.damage, true);
+          this.damageInvader(inv, popDamage, true);
         }
       }
     } else if (u.kind === 'trike') {
@@ -848,7 +1017,7 @@ export class PackRushEngine {
           const ny = d >= 1 ? dy / d : -1;
           inv.knockbackVx += nx * u.knockback;
           inv.knockbackVy += ny * u.knockback;
-          this.damageInvader(inv, u.damage, true);
+          this.damageInvader(inv, popDamage, true);
         }
       }
     } else {
@@ -864,7 +1033,7 @@ export class PackRushEngine {
         primary.knockbackVx += (dx / d) * u.knockback;
         primary.knockbackVy += (dy / d) * u.knockback;
       }
-      this.damageInvader(primary, u.damage, false);
+      this.damageInvader(primary, popDamage, false);
     }
   }
 
@@ -1114,7 +1283,11 @@ export class PackRushEngine {
       this.stats.crittersPopped += 1;
       this.audio.playPop();
       this.spawnBurst(inv.x, inv.y, inv.boss ? '#F97316' : '#FEF3C7', inv.boss ? 18 : 6);
-      this.spawnCoinShower(inv.x, inv.y, inv.coinDrop);
+      const dropAmber = Math.max(
+        1,
+        Math.round(inv.coinDrop * getAmberFeverMultiplier(this.boostStacks.amber_fever)),
+      );
+      this.spawnCoinShower(inv.x, inv.y, dropAmber);
     }
   }
 
@@ -1577,8 +1750,16 @@ export class PackRushEngine {
       projectiles: this.projectiles.items,
       particles: this.particles.items,
       floatingTexts: this.floatingTexts.items,
-      dangerLanes: this.director.getDangerLanes(this.valley),
-      nextWaveLaneIds: this.director.getNextWaveLaneIds(this.valley),
+      dangerLanes: this.director.getDangerLanes(
+        this.valley,
+        this.director.phase === 'SIEGE'
+          ? (this.currentEndlessWaveSpec?.wave ?? null)
+          : (this.getUpcomingWaveSpec()?.wave ?? null),
+      ),
+      nextWaveLaneIds: this.director.getNextWaveLaneIds(
+        this.valley,
+        this.getUpcomingWaveSpec()?.wave ?? null,
+      ),
       joystick: this.joystick,
       rallyStoneProgress: this.rallyStoneProgress,
     });
@@ -1606,8 +1787,10 @@ export class PackRushEngine {
       siegePhase: this.director.phase,
       amber: this.amber,
       amberBounce: this.amberBounce,
-      waveIndex: Math.min(this.valley.waves.length, this.director.waveIndex + 1),
-      totalWaves: this.valley.waves.length,
+      waveIndex: this.isEndless
+        ? this.director.waveIndex + 1
+        : Math.min(this.valley.waves.length, this.director.waveIndex + 1),
+      totalWaves: this.isEndless ? 0 : this.valley.waves.length,
       nestHp: Math.ceil(nestPad.hp),
       nestMaxHp: nestPad.maxHp,
       nestLevel: (nestPad.level === 0 ? 1 : nestPad.level) as 1 | 2 | 3,
@@ -1617,7 +1800,7 @@ export class PackRushEngine {
       heroRespawnTimer: this.hero.respawnTimer,
       heroDizzyTimer: this.hero.dizzyTimer,
       dashCooldown: this.hero.dashCooldown,
-      dashMaxCooldown: DINO_DASH_COOLDOWN,
+      dashMaxCooldown: getHyperDashCooldown(this.boostStacks.hyper_dash),
       rallyCooldown: this.hero.rallyCooldown,
       rallyMaxCooldown: RALLY_COOLDOWN,
       bossBar: bossCount > 0 ? { hp: Math.ceil(bossHp), maxHp: bossMaxHp, count: bossCount } : null,
@@ -1627,6 +1810,13 @@ export class PackRushEngine {
       paydayTimer: this.director.paydayTimer,
       starsEarned: this.starsEarned,
       equippedHat: this.save.equippedHat,
+      isEndless: this.isEndless,
+      isDailyValley: this.isDailyValley,
+      valleySeed: this.valleySeed,
+      bestEndlessWave: this.bestEndlessWave,
+      beatBestWave: this.beatBestWave,
+      pendingBoostChoices: this.pendingBoostChoices.slice(),
+      boostStacks: { ...this.boostStacks },
       stats: {
         crittersPopped: this.stats.crittersPopped,
         coinsCollected: this.stats.coinsCollected,

@@ -1,3 +1,4 @@
+import { BOSS_BOOST_META, BOSS_BOOST_ORDER } from '../game/packRush/boosts';
 import type { PackRushHudSnapshot } from '../game/packRush/types';
 
 interface PackRushHUDProps {
@@ -25,58 +26,91 @@ export function PackRushHUD({
   const nestBarColor = nestRatio > 0.5 ? '#22C55E' : nestRatio > 0.25 ? '#FACC15' : '#EF4444';
   const heroRatio = hud.heroMaxHp > 0 ? Math.max(0, Math.min(1, hud.heroHp / hud.heroMaxHp)) : 0;
 
-  const dashReady = hud.dashCooldown <= 0.05 && hud.heroRespawnTimer <= 0;
+  const hasBoostModal = hud.pendingBoostChoices.length > 0;
+  const dashReady = !hasBoostModal && hud.dashCooldown <= 0.05 && hud.heroRespawnTimer <= 0;
   const dashPct = Math.min(1, Math.max(0, hud.dashCooldown / Math.max(0.1, hud.dashMaxCooldown)));
-  const rallyReady = hud.rallyCooldown <= 0.05 && hud.heroRespawnTimer <= 0;
+  const rallyReady = !hasBoostModal && hud.rallyCooldown <= 0.05 && hud.heroRespawnTimer <= 0;
   const rallyPct = Math.min(1, Math.max(0, hud.rallyCooldown / Math.max(0.1, hud.rallyMaxCooldown)));
 
-  const showBattleHorn = hud.gamePhase === 'PLAYING' && hud.siegePhase !== 'SIEGE';
+  const showBattleHorn = hud.gamePhase === 'PLAYING' && !hasBoostModal && hud.siegePhase !== 'SIEGE';
+
+  const activeBoosts = BOSS_BOOST_ORDER.filter((id) => (hud.boostStacks[id] ?? 0) > 0);
+  const waveText = hud.isEndless
+    ? `Wave ${hud.waveIndex} ∞`
+    : `Wave ${hud.waveIndex}/${hud.totalWaves}`;
+  const phaseLabel =
+    hud.siegePhase === 'SIEGE'
+      ? `🌋 Siege • ${waveText}`
+      : hud.siegePhase === 'PAYDAY'
+        ? `✨ Payday! • ${waveText}`
+        : `☀ Prep • ${waveText}`;
 
   return (
     <div className="pr-hud-layer" aria-live="polite">
       {/* Top Bar */}
       <div className="pr-hud-top">
-        {/* Top-Left: Amber Coins + Hero HP */}
-        <div className="pr-hud-left">
-          <div className={hud.amberBounce > 0.1 ? 'hud-pill amber-pill bounce' : 'hud-pill amber-pill'}>
-            <span className="pill-icon" aria-hidden="true">
-              🔶
-            </span>
-            <span className="tabular-num">{hud.amber}</span>
+        {/* Top-Left: Amber Coins + Hero HP + Active Boost Strip */}
+        <div className="pr-hud-left-col">
+          <div className="pr-hud-left">
+            <div className={hud.amberBounce > 0.1 ? 'hud-pill amber-pill bounce' : 'hud-pill amber-pill'}>
+              <span className="pill-icon" aria-hidden="true">
+                🔶
+              </span>
+              <span className="tabular-num">{hud.amber}</span>
+            </div>
+
+            {hud.mode === 'volcano' ? (
+              <div className="pr-hero-hp-pill" aria-label={`Hero HP ${hud.heroHp}`}>
+                <span aria-hidden="true">❤</span>
+                {hud.heroRespawnTimer > 0 ? (
+                  <span className="tabular-num pr-respawn-txt">
+                    {Math.ceil(hud.heroRespawnTimer)}s
+                  </span>
+                ) : (
+                  <div className="pr-mini-bar">
+                    <div className="pr-mini-bar-fill" style={{ width: `${heroRatio * 100}%` }} />
+                  </div>
+                )}
+              </div>
+            ) : (
+              <div className="pr-sunny-chip" title="Sunny Stampede Kid Mode">
+                ☀ Lv.{hud.nestLevel}
+              </div>
+            )}
           </div>
 
-          {hud.mode === 'volcano' ? (
-            <div className="pr-hero-hp-pill" aria-label={`Hero HP ${hud.heroHp}`}>
-              <span aria-hidden="true">❤</span>
-              {hud.heroRespawnTimer > 0 ? (
-                <span className="tabular-num pr-respawn-txt">
-                  {Math.ceil(hud.heroRespawnTimer)}s
-                </span>
-              ) : (
-                <div className="pr-mini-bar">
-                  <div className="pr-mini-bar-fill" style={{ width: `${heroRatio * 100}%` }} />
-                </div>
-              )}
-            </div>
-          ) : (
-            <div className="pr-sunny-chip" title="Sunny Stampede Kid Mode">
-              ☀ Lv.{hud.nestLevel}
+          {activeBoosts.length > 0 && (
+            <div className="pr-boost-strip" aria-label="Active Dino Boosts">
+              {activeBoosts.map((boostId) => {
+                const meta = BOSS_BOOST_META[boostId];
+                const count = hud.boostStacks[boostId];
+                return (
+                  <span key={boostId} className="pr-boost-chip tabular-num" title={meta.title}>
+                    {meta.icon}×{count}
+                  </span>
+                );
+              })}
             </div>
           )}
         </div>
 
         {/* Top-Center: Phase/Wave Pill + Golden Egg Nest HP + Boss HP */}
         <div className="pr-hud-center">
-          <div
-            className={
-              hud.siegePhase === 'SIEGE' ? 'pr-wave-pill pr-wave-siege' : 'pr-wave-pill pr-wave-prep'
-            }
-          >
-            {hud.siegePhase === 'SIEGE'
-              ? `🌋 Siege • Wave ${hud.waveIndex}/${hud.totalWaves}`
-              : hud.siegePhase === 'PAYDAY'
-                ? `✨ Payday! • Wave ${hud.waveIndex}/${hud.totalWaves}`
-                : `☀ Prep • Wave ${hud.waveIndex}/${hud.totalWaves}`}
+          <div className="pr-wave-row">
+            <div
+              className={[
+                'pr-wave-pill',
+                hud.siegePhase === 'SIEGE' ? 'pr-wave-siege' : 'pr-wave-prep',
+                hud.isEndless ? 'endless' : '',
+              ]
+                .filter(Boolean)
+                .join(' ')}
+            >
+              {phaseLabel}
+            </div>
+            {hud.isEndless && hud.beatBestWave && (
+              <span className="pr-new-best-pill">🏆 NEW BEST!</span>
+            )}
           </div>
 
           <div
@@ -98,7 +132,12 @@ export function PackRushHUD({
           {hud.bossBar && (
             <div className="pr-boss-bar-wrap" aria-label="Magma Golem Boss HP">
               <span className="pr-boss-label">
-                🌋 {hud.bossBar.count > 1 ? 'TWIN MAGMA GOLEMS' : 'MAGMA GOLEM'}
+                🌋{' '}
+                {hud.bossBar.count > 2
+                  ? `${hud.bossBar.count}× MAGMA GOLEMS`
+                  : hud.bossBar.count === 2
+                    ? 'TWIN MAGMA GOLEMS'
+                    : 'MAGMA GOLEM'}
               </span>
               <div className="pr-boss-track">
                 <div
@@ -112,7 +151,7 @@ export function PackRushHUD({
           )}
         </div>
 
-        {/* Top-Right: Speed, Mute, Pause */}
+        {/* Top-Right: Speed, Guide, Mute, Pause */}
         <div className="pr-hud-right">
           <button
             type="button"
